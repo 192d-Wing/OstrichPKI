@@ -41,6 +41,9 @@ pub use error::{Error, Result};
 pub use pool::{DatabasePool, PoolConfig};
 
 // Re-export commonly used types
-pub use chrono::{DateTime, Utc};
+pub use ostrich_common::time::UtcDateTime;
 pub use sqlx;
 pub use uuid::Uuid;
+
+#[cfg(test)]
+mod timestamp_contract_tests;

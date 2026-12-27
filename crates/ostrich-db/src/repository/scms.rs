@@ -6,7 +6,7 @@ use crate::{
     DatabasePool, Result,
     models::{Token, TokenEvent, TokenKey, TokenModel},
 };
-use chrono::Utc;
+use ostrich_common::time::UtcDateTime;
 use serde_json::Value as JsonValue;
 use uuid::Uuid;
 
@@ -48,7 +48,7 @@ impl ScmsRepository {
         pkcs11_support: bool,
     ) -> Result<TokenModel> {
         let id = Uuid::new_v4();
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let token_model = sqlx::query_as::<_, TokenModel>(
             r#"
@@ -121,7 +121,7 @@ impl ScmsRepository {
         label: Option<&str>,
     ) -> Result<Token> {
         let id = Uuid::new_v4();
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let token = sqlx::query_as::<_, Token>(
             r#"
@@ -162,10 +162,10 @@ impl ScmsRepository {
     pub async fn update_token_lifecycle(
         &self,
         id: Uuid,
-        initialized_at: Option<Option<chrono::DateTime<Utc>>>,
-        expires_at: Option<Option<chrono::DateTime<Utc>>>,
+        initialized_at: Option<Option<UtcDateTime>>,
+        expires_at: Option<Option<UtcDateTime>>,
     ) -> Result<Token> {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let mut query = String::from("UPDATE tokens SET updated_at = $1");
         let mut param_num = 2;
 
@@ -202,7 +202,7 @@ impl ScmsRepository {
         id: Uuid,
         so_pin_attempts: i32,
     ) -> Result<Token> {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let token = sqlx::query_as::<_, Token>(
             r#"
             UPDATE tokens
@@ -222,7 +222,7 @@ impl ScmsRepository {
 
     /// Update the operator-facing label on a token.
     pub async fn update_token_label(&self, id: Uuid, label: Option<&str>) -> Result<Token> {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let token = sqlx::query_as::<_, Token>(
             r#"
             UPDATE tokens
@@ -325,7 +325,7 @@ impl ScmsRepository {
         pin_attempts: Option<i32>,
         puk_attempts: Option<i32>,
     ) -> Result<Token> {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let mut query = String::from("UPDATE tokens SET updated_at = $1");
         let mut param_num = 2;
@@ -408,7 +408,7 @@ impl ScmsRepository {
         certificate_id: Option<Uuid>,
     ) -> Result<TokenKey> {
         let id = Uuid::new_v4();
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let key = sqlx::query_as::<_, TokenKey>(
             r#"
@@ -480,7 +480,7 @@ impl ScmsRepository {
         details: Option<JsonValue>,
     ) -> Result<TokenEvent> {
         let id = Uuid::new_v4();
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let event = sqlx::query_as::<_, TokenEvent>(
             r#"

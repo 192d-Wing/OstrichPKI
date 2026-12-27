@@ -9,7 +9,7 @@
 //! This module provides authentication failure tracking and account lockout
 //! functionality as required by NIAP PP-CA v2.1.
 
-use chrono::{DateTime, Duration, Utc};
+use crate::time::{Duration, UtcDateTime};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::RwLock;
@@ -126,7 +126,7 @@ pub enum LockoutStatus {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FailedAttempt {
     /// Timestamp of the failed attempt
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: UtcDateTime,
 
     /// Source IP address (if available)
     pub ip_address: Option<String>,
@@ -151,16 +151,16 @@ pub struct AccountState {
     pub total_lockouts: u32,
 
     /// Timestamp when current lockout started
-    pub locked_at: Option<DateTime<Utc>>,
+    pub locked_at: Option<UtcDateTime>,
 
     /// Timestamp when lockout expires (for temporary lockout)
-    pub lockout_expires_at: Option<DateTime<Utc>>,
+    pub lockout_expires_at: Option<UtcDateTime>,
 
     /// Last successful authentication
-    pub last_success: Option<DateTime<Utc>>,
+    pub last_success: Option<UtcDateTime>,
 
     /// Account creation timestamp
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
 }
 
 impl AccountState {
@@ -174,13 +174,13 @@ impl AccountState {
             locked_at: None,
             lockout_expires_at: None,
             last_success: None,
-            created_at: Utc::now(),
+            created_at: UtcDateTime::now(),
         }
     }
 
     /// Get count of recent failed attempts within the window
     pub fn recent_failure_count(&self, window_secs: i64) -> u32 {
-        let cutoff = Utc::now() - Duration::seconds(window_secs);
+        let cutoff = UtcDateTime::now() - Duration::seconds(window_secs);
         self.failed_attempts
             .iter()
             .filter(|a| a.timestamp > cutoff)
@@ -194,7 +194,7 @@ impl AccountState {
             LockoutStatus::PermanentlyLocked => false,
             LockoutStatus::TemporarilyLocked => {
                 if let Some(expires) = self.lockout_expires_at {
-                    Utc::now() > expires
+                    UtcDateTime::now() > expires
                 } else {
                     true
                 }
@@ -256,7 +256,7 @@ impl AuthLockout {
                     } else {
                         let remaining = state
                             .lockout_expires_at
-                            .map(|e| (e - Utc::now()).num_seconds())
+                            .map(|e| (e - UtcDateTime::now()).num_seconds())
                             .unwrap_or(0);
                         tracing::warn!(
                             account_id = account_id,
@@ -307,7 +307,7 @@ impl AuthLockout {
 
         // Record the failed attempt
         let attempt = FailedAttempt {
-            timestamp: Utc::now(),
+            timestamp: UtcDateTime::now(),
             ip_address: ip_address.clone(),
             reason: reason.into(),
         };
@@ -324,7 +324,7 @@ impl AuthLockout {
         state.failed_attempts.push(attempt);
 
         // Clean up old attempts outside the window
-        let cutoff = Utc::now() - Duration::seconds(self.config.failure_window_secs);
+        let cutoff = UtcDateTime::now() - Duration::seconds(self.config.failure_window_secs);
         state.failed_attempts.retain(|a| a.timestamp > cutoff);
 
         // Check if threshold exceeded
@@ -338,7 +338,7 @@ impl AuthLockout {
                 && state.total_lockouts >= self.config.lockouts_before_permanent
             {
                 state.status = LockoutStatus::PermanentlyLocked;
-                state.locked_at = Some(Utc::now());
+                state.locked_at = Some(UtcDateTime::now());
                 state.lockout_expires_at = None;
 
                 tracing::error!(
@@ -360,9 +360,9 @@ impl AuthLockout {
 
             // Temporary lockout
             state.status = LockoutStatus::TemporarilyLocked;
-            state.locked_at = Some(Utc::now());
+            state.locked_at = Some(UtcDateTime::now());
             state.lockout_expires_at =
-                Some(Utc::now() + Duration::seconds(self.config.lockout_duration_secs));
+                Some(UtcDateTime::now() + Duration::seconds(self.config.lockout_duration_secs));
 
             tracing::warn!(
                 account_id = account_id,
@@ -404,7 +404,7 @@ impl AuthLockout {
             state.failed_attempts.clear();
             state.locked_at = None;
             state.lockout_expires_at = None;
-            state.last_success = Some(Utc::now());
+            state.last_success = Some(UtcDateTime::now());
 
             tracing::debug!(
                 account_id = account_id,
@@ -468,7 +468,7 @@ impl AuthLockout {
         if let Some(state) = accounts.get(account_id) {
             if state.status == LockoutStatus::TemporarilyLocked {
                 if let Some(expires) = state.lockout_expires_at {
-                    let remaining = (expires - Utc::now()).num_seconds();
+                    let remaining = (expires - UtcDateTime::now()).num_seconds();
                     return Ok(remaining.max(0));
                 }
             } else if state.status == LockoutStatus::PermanentlyLocked {

@@ -2,7 +2,7 @@
 //!
 //! Smartcard Management System models
 
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use serde_json::Value as JsonValue;
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -25,7 +25,7 @@ pub struct TokenModel {
     pub key_capacity: Option<i32>,
     pub cert_capacity: Option<i32>,
     pub pkcs11_support: bool,
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
 }
 
 /// Token
@@ -45,15 +45,15 @@ pub struct Token {
     pub so_pin_attempts_remaining: i32,
     /// Operator-facing display label (mutable; distinct from serial_number)
     pub label: Option<String>,
-    pub assigned_at: Option<DateTime<Utc>>,
-    pub blocked_at: Option<DateTime<Utc>>,
-    pub retired_at: Option<DateTime<Utc>>,
+    pub assigned_at: Option<UtcDateTime>,
+    pub blocked_at: Option<UtcDateTime>,
+    pub retired_at: Option<UtcDateTime>,
     /// Timestamp of first transition from uninitialized to initialized
-    pub initialized_at: Option<DateTime<Utc>>,
+    pub initialized_at: Option<UtcDateTime>,
     /// Token expiration (battery, contract end, etc.) - None = no limit
-    pub expires_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub expires_at: Option<UtcDateTime>,
+    pub created_at: UtcDateTime,
+    pub updated_at: UtcDateTime,
 }
 
 /// Token Key
@@ -71,7 +71,7 @@ pub struct TokenKey {
     /// Permitted X.509 KeyUsage flags (RFC 5280 §4.2.1.3)
     pub usage: Vec<String>,
     pub certificate_id: Option<Uuid>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
 }
 
 /// Token Event
@@ -84,16 +84,17 @@ pub struct TokenEvent {
     pub event_type: String,
     pub actor: String,
     pub details: Option<JsonValue>,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: UtcDateTime,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ostrich_common::time::Duration;
 
     #[test]
     fn test_token_model_structure() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let model = TokenModel {
             id: Uuid::new_v4(),
             manufacturer: "YubiKey".to_string(),
@@ -119,7 +120,7 @@ mod tests {
 
     #[test]
     fn test_token_model_without_atr() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let model = TokenModel {
             id: Uuid::new_v4(),
             manufacturer: "SoftHSM".to_string(),
@@ -146,7 +147,7 @@ mod tests {
 
     #[test]
     fn test_token_structure() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let token = Token {
             id: Uuid::new_v4(),
             serial_number: "YK-1234567890".to_string(),
@@ -174,7 +175,7 @@ mod tests {
 
     #[test]
     fn test_token_unassigned() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let token = Token {
             id: Uuid::new_v4(),
             serial_number: "YK-NEW-00001".to_string(),
@@ -201,7 +202,7 @@ mod tests {
 
     #[test]
     fn test_token_blocked() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let token = Token {
             id: Uuid::new_v4(),
             serial_number: "YK-BLOCKED-001".to_string(),
@@ -212,12 +213,12 @@ mod tests {
             puk_attempts_remaining: 0,
             so_pin_attempts_remaining: 3,
             label: None,
-            assigned_at: Some(now - chrono::Duration::days(30)),
+            assigned_at: Some(now - Duration::days(30)),
             blocked_at: Some(now),
             retired_at: None,
-            initialized_at: Some(now - chrono::Duration::days(30)),
+            initialized_at: Some(now - Duration::days(30)),
             expires_at: None,
-            created_at: now - chrono::Duration::days(60),
+            created_at: now - Duration::days(60),
             updated_at: now,
         };
 
@@ -229,7 +230,7 @@ mod tests {
 
     #[test]
     fn test_token_retired() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let token = Token {
             id: Uuid::new_v4(),
             serial_number: "YK-RETIRED-001".to_string(),
@@ -243,9 +244,9 @@ mod tests {
             assigned_at: None,
             blocked_at: None,
             retired_at: Some(now),
-            initialized_at: Some(now - chrono::Duration::days(365)),
-            expires_at: Some(now - chrono::Duration::days(1)),
-            created_at: now - chrono::Duration::days(365),
+            initialized_at: Some(now - Duration::days(365)),
+            expires_at: Some(now - Duration::days(1)),
+            created_at: now - Duration::days(365),
             updated_at: now,
         };
 
@@ -255,7 +256,7 @@ mod tests {
 
     #[test]
     fn test_token_key_structure() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let key = TokenKey {
             id: Uuid::new_v4(),
             token_id: Uuid::new_v4(),
@@ -278,7 +279,7 @@ mod tests {
 
     #[test]
     fn test_token_key_without_certificate() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let key = TokenKey {
             id: Uuid::new_v4(),
             token_id: Uuid::new_v4(),
@@ -296,7 +297,7 @@ mod tests {
 
     #[test]
     fn test_token_event_structure() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let event = TokenEvent {
             id: Uuid::new_v4(),
             token_id: Uuid::new_v4(),
@@ -315,7 +316,7 @@ mod tests {
 
     #[test]
     fn test_token_event_types() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let token_id = Uuid::new_v4();
 
         // Test various token event types
@@ -345,7 +346,7 @@ mod tests {
 
     #[test]
     fn test_token_lifecycle() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let token_id = Uuid::new_v4();
         let model_id = Uuid::new_v4();
 

@@ -204,7 +204,7 @@ async fn est_serverkeygen_full_stack_over_http() {
         )
         .await
         .unwrap();
-    let now = chrono::Utc::now();
+    let now = ostrich_common::time::UtcDateTime::now();
     let ca_model = Certificate {
         id: ca_cert_row.id,
         ca_id: ca_cert_row.id,

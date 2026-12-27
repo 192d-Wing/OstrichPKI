@@ -2,7 +2,7 @@
 //!
 //! Key Recovery Authority models
 
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use sqlx::FromRow;
 use uuid::Uuid;
 
@@ -17,8 +17,8 @@ pub struct EscrowedKey {
     pub wrapping_key_id: Option<Uuid>,
     pub key_type: String,
     pub algorithm: String,
-    pub escrow_time: DateTime<Utc>,
-    pub created_at: DateTime<Utc>,
+    pub escrow_time: UtcDateTime,
+    pub created_at: UtcDateTime,
 }
 
 /// Recovery Agent
@@ -31,8 +31,8 @@ pub struct RecoveryAgent {
     pub email: String,
     pub public_key_der: Vec<u8>,
     pub active: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
+    pub updated_at: UtcDateTime,
 }
 
 /// Recovery Request
@@ -47,8 +47,8 @@ pub struct RecoveryRequest {
     pub status: String,
     pub required_shares: i32,
     pub total_agents: i32,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
+    pub updated_at: UtcDateTime,
 }
 
 /// Recovery Share
@@ -60,7 +60,7 @@ pub struct RecoveryShare {
     pub recovery_request_id: Uuid,
     pub agent_id: Uuid,
     pub encrypted_share: Vec<u8>,
-    pub submitted_at: Option<DateTime<Utc>>,
+    pub submitted_at: Option<UtcDateTime>,
 }
 
 #[cfg(test)]
@@ -69,7 +69,7 @@ mod tests {
 
     #[test]
     fn test_escrowed_key_structure() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let escrowed = EscrowedKey {
             id: Uuid::new_v4(),
             certificate_id: Uuid::new_v4(),
@@ -88,7 +88,7 @@ mod tests {
 
     #[test]
     fn test_escrowed_key_ec() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let escrowed = EscrowedKey {
             id: Uuid::new_v4(),
             certificate_id: Uuid::new_v4(),
@@ -106,7 +106,7 @@ mod tests {
 
     #[test]
     fn test_recovery_agent_structure() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let agent = RecoveryAgent {
             id: Uuid::new_v4(),
             name: "Security Officer 1".to_string(),
@@ -124,7 +124,7 @@ mod tests {
 
     #[test]
     fn test_recovery_agent_inactive() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let agent = RecoveryAgent {
             id: Uuid::new_v4(),
             name: "Former Officer".to_string(),
@@ -140,7 +140,7 @@ mod tests {
 
     #[test]
     fn test_recovery_request_structure() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let request = RecoveryRequest {
             id: Uuid::new_v4(),
             escrowed_key_id: Uuid::new_v4(),
@@ -163,7 +163,7 @@ mod tests {
 
     #[test]
     fn test_recovery_request_approved() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let request = RecoveryRequest {
             id: Uuid::new_v4(),
             escrowed_key_id: Uuid::new_v4(),
@@ -182,7 +182,7 @@ mod tests {
 
     #[test]
     fn test_recovery_share_structure() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let share = RecoveryShare {
             id: Uuid::new_v4(),
             recovery_request_id: Uuid::new_v4(),
@@ -216,7 +216,7 @@ mod tests {
         let valid_configs = [(2, 3), (3, 5), (5, 9), (1, 2)];
 
         for (required, total) in valid_configs {
-            let now = Utc::now();
+            let now = UtcDateTime::now();
             let request = RecoveryRequest {
                 id: Uuid::new_v4(),
                 escrowed_key_id: Uuid::new_v4(),

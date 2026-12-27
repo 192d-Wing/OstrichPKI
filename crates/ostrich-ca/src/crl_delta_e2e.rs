@@ -81,7 +81,7 @@ async fn insert_and_revoke(
     serial: Vec<u8>,
 ) {
     let id = uuid::Uuid::new_v4();
-    let now = chrono::Utc::now();
+    let now = ostrich_common::time::UtcDateTime::now();
     let leaf = Certificate {
         id,
         ca_id,
@@ -218,7 +218,7 @@ async fn delta_crl_lifecycle_verified_by_openssl() {
         )
         .await
         .unwrap();
-    let now = chrono::Utc::now();
+    let now = ostrich_common::time::UtcDateTime::now();
     let ca_model = Certificate {
         id: ca_cert_row.id,
         ca_id: ca_cert_row.id,

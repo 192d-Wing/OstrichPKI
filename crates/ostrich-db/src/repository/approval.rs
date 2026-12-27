@@ -12,7 +12,7 @@ use crate::{
     Error, Result,
     models::{ApprovalDecisionRecord, ApprovalRequestRecord},
 };
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -147,7 +147,7 @@ impl ApprovalRepository {
         &self,
         id: &Uuid,
         status: &str,
-        approved_at: Option<DateTime<Utc>>,
+        approved_at: Option<UtcDateTime>,
     ) -> Result<ApprovalRequestRecord> {
         let record = sqlx::query_as::<_, ApprovalRequestRecord>(
             r#"
@@ -176,7 +176,7 @@ impl ApprovalRepository {
         id: &Uuid,
         certificate_id: Uuid,
     ) -> Result<ApprovalRequestRecord> {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let record = sqlx::query_as::<_, ApprovalRequestRecord>(
             r#"
             UPDATE approval_requests
@@ -223,7 +223,7 @@ impl ApprovalRepository {
     ///
     /// Updates status to 'expired' for pending requests past their expiration time
     pub async fn expire_old_requests(&self) -> Result<u64> {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let result = sqlx::query(
             r#"
             UPDATE approval_requests

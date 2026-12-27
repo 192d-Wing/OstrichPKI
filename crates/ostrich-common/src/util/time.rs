@@ -1,22 +1,22 @@
 // NIST 800-53: AU-3 - Audit record content (timestamps)
 // RFC 5280: X.509 validity periods
 
-use chrono::{DateTime, Utc};
+use crate::time::{ParseError, UtcDateTime};
 
 /// Get current UTC timestamp
 /// Used for audit logs and certificate validity checks
-pub fn now() -> DateTime<Utc> {
-    Utc::now()
+pub fn now() -> UtcDateTime {
+    UtcDateTime::now()
 }
 
 /// Format timestamp in RFC 3339 format
-pub fn format_rfc3339(dt: &DateTime<Utc>) -> String {
+pub fn format_rfc3339(dt: &UtcDateTime) -> String {
     dt.to_rfc3339()
 }
 
 /// Parse RFC 3339 timestamp
-pub fn parse_rfc3339(s: &str) -> Result<DateTime<Utc>, chrono::ParseError> {
-    DateTime::parse_from_rfc3339(s).map(|dt| dt.with_timezone(&Utc))
+pub fn parse_rfc3339(s: &str) -> Result<UtcDateTime, ParseError> {
+    UtcDateTime::parse_from_rfc3339(s)
 }
 
 #[cfg(test)]
@@ -26,7 +26,7 @@ mod tests {
     #[test]
     fn test_now() {
         let ts = now();
-        assert!(ts <= Utc::now());
+        assert!(ts <= UtcDateTime::now());
     }
 
     #[test]

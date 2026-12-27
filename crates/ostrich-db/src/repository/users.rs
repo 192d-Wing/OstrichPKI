@@ -14,9 +14,9 @@
 
 use crate::{DatabasePool, Error, Result};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use ostrich_common::auth::provider::{AuthError, AuthResult};
 use ostrich_common::auth::{AccountStatus, Role, UserAccount, UserId, UserRepository};
+use ostrich_common::time::UtcDateTime;
 use sqlx::FromRow;
 use sqlx::Row;
 use std::str::FromStr;
@@ -36,10 +36,10 @@ struct UserRow {
     certificate_subject: Option<String>,
     roles: Vec<String>,
     status: String,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
-    last_login_at: Option<DateTime<Utc>>,
-    locked_until: Option<DateTime<Utc>>,
+    created_at: UtcDateTime,
+    updated_at: UtcDateTime,
+    last_login_at: Option<UtcDateTime>,
+    locked_until: Option<UtcDateTime>,
     failed_attempts: i32,
 }
 
@@ -332,10 +332,10 @@ impl UserRepository for DbUserRepository {
         username: &str,
         policy: ostrich_common::auth::LockoutPolicy,
     ) -> AuthResult<ostrich_common::auth::LockoutOutcome> {
-        use chrono::{Duration, Utc};
+        use ostrich_common::time::Duration;
 
         let max_attempts = policy.max_attempts.max(1) as i32;
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let mut tx = self
             .pool
@@ -361,7 +361,7 @@ impl UserRepository for DbUserRepository {
 
         let prev_failed: i32 = row.get("failed_attempts");
         let prev_lockout_count: i32 = row.get("lockout_count");
-        let locked_until: Option<chrono::DateTime<Utc>> = row.get("locked_until");
+        let locked_until: Option<UtcDateTime> = row.get("locked_until");
         let status: String = row.get("status");
 
         // Already locked (temp or permanent) or not active: nothing to do. This

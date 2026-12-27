@@ -30,3 +30,6 @@ pub mod token;
 pub use error::{Error, Result};
 pub use rest::create_router;
 pub use token::{Token, TokenEvent, TokenKey, TokenModel, TokenStatus};
+
+#[cfg(test)]
+mod timestamp_contract_tests;

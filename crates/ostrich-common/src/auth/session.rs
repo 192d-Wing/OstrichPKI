@@ -17,8 +17,8 @@
 //! truth so sessions are durable and shared across service instances
 //! (NIST 800-53: SC-23, AC-12).
 
+use crate::time::{Duration, UtcDateTime};
 use async_trait::async_trait;
-use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -32,6 +32,34 @@ pub const DEFAULT_INACTIVITY_TIMEOUT_SECS: i64 = 900;
 /// Default absolute session timeout in seconds (8 hours)
 /// Maximum session duration regardless of activity
 pub const DEFAULT_ABSOLUTE_TIMEOUT_SECS: i64 = 28800;
+
+/// Longest absolute session timeout a service accepts from configuration (7 days)
+pub const MAX_ABSOLUTE_TIMEOUT_SECS: i64 = 604_800;
+
+/// Check operator-configured session timeouts when a service loads its config.
+///
+/// Requires `0 < inactivity <= absolute <= MAX_ABSOLUTE_TIMEOUT_SECS`. A larger
+/// value would disable the inactivity lock in practice, and one past year 9999
+/// would panic on every session.
+///
+/// COMPLIANCE MAPPING:
+/// - NIAP PP-CA: FTA_SSL.1, FTA_SSL.3
+/// - NIST 800-53: AC-11, AC-12, CM-6 (Configuration Settings), SI-10
+pub fn validate_session_timeouts(
+    inactivity_secs: i64,
+    absolute_secs: i64,
+) -> crate::error::Result<()> {
+    if inactivity_secs > 0
+        && inactivity_secs <= absolute_secs
+        && absolute_secs <= MAX_ABSOLUTE_TIMEOUT_SECS
+    {
+        return Ok(());
+    }
+    Err(crate::error::Error::InvalidConfiguration(format!(
+        "session timeouts must satisfy 0 < inactivityTimeoutSecs ({inactivity_secs}) <= \
+         absoluteTimeoutSecs ({absolute_secs}) <= {MAX_ABSOLUTE_TIMEOUT_SECS} (7 days)"
+    )))
+}
 
 /// Default session token length in bytes
 pub const DEFAULT_TOKEN_LENGTH: usize = 32;
@@ -168,13 +196,13 @@ pub struct Session {
     pub user_agent: Option<String>,
 
     /// Session creation timestamp
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
 
     /// Last activity timestamp
-    pub last_activity: DateTime<Utc>,
+    pub last_activity: UtcDateTime,
 
     /// Session expiration timestamp (absolute)
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: UtcDateTime,
 
     /// Additional session metadata
     pub metadata: Option<serde_json::Value>,
@@ -188,7 +216,7 @@ impl Session {
         user_agent: Option<String>,
         config: &SessionConfig,
     ) -> Self {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let token = Self::generate_token();
 
         Self {
@@ -216,18 +244,18 @@ impl Session {
 
     /// Check if session is expired (absolute timeout)
     pub fn is_expired(&self) -> bool {
-        Utc::now() > self.expires_at
+        UtcDateTime::now() > self.expires_at
     }
 
     /// Check if session is inactive (beyond inactivity timeout)
     pub fn is_inactive(&self, timeout_secs: i64) -> bool {
-        let cutoff = Utc::now() - Duration::seconds(timeout_secs);
+        let cutoff = UtcDateTime::now() - Duration::seconds(timeout_secs);
         self.last_activity < cutoff
     }
 
     /// Update last activity timestamp
     pub fn touch(&mut self) {
-        self.last_activity = Utc::now();
+        self.last_activity = UtcDateTime::now();
     }
 
     /// Lock the session
@@ -255,12 +283,12 @@ impl Session {
 
     /// Get remaining time until expiration in seconds
     pub fn remaining_time(&self) -> i64 {
-        (self.expires_at - Utc::now()).num_seconds().max(0)
+        (self.expires_at - UtcDateTime::now()).num_seconds().max(0)
     }
 
     /// Get time since last activity in seconds
     pub fn idle_time(&self) -> i64 {
-        (Utc::now() - self.last_activity).num_seconds()
+        (UtcDateTime::now() - self.last_activity).num_seconds()
     }
 }
 
@@ -306,7 +334,7 @@ pub trait SessionStore: Send + Sync {
     /// `active` and keeps consuming the per-user concurrent-active cap until its
     /// absolute expiry (hours away). The reaper calls this so idle sessions free
     /// the cap promptly. NIAP PP-CA: FTA_SSL.1 / FTA_MCS.1.
-    async fn lock_idle(&self, idle_before: DateTime<Utc>) -> Result<u64, SessionError>;
+    async fn lock_idle(&self, idle_before: UtcDateTime) -> Result<u64, SessionError>;
 }
 
 /// In-memory `SessionStore` (process-local, non-durable).
@@ -419,7 +447,7 @@ impl SessionStore for InMemorySessionStore {
         Ok((before - sessions.len()) as u64)
     }
 
-    async fn lock_idle(&self, idle_before: DateTime<Utc>) -> Result<u64, SessionError> {
+    async fn lock_idle(&self, idle_before: UtcDateTime) -> Result<u64, SessionError> {
         let mut sessions = self
             .sessions
             .write()
@@ -802,7 +830,8 @@ impl SessionManager {
         // its absolute expiry — wedging further logins (e.g. a user who opened a
         // few tabs and closed them). Locked sessions don't count toward the cap.
         if self.config.lock_on_inactivity {
-            let idle_before = Utc::now() - Duration::seconds(self.config.inactivity_timeout_secs);
+            let idle_before =
+                UtcDateTime::now() - Duration::seconds(self.config.inactivity_timeout_secs);
             match self.store.lock_idle(idle_before).await {
                 Ok(n) if n > 0 => {
                     tracing::debug!(locked = n, "Locked idle sessions (freed concurrent cap)")
@@ -890,6 +919,30 @@ pub enum SessionError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_timeout_bounds() {
+        let max = MAX_ABSOLUTE_TIMEOUT_SECS;
+        for (inactivity, absolute, ok) in [
+            (
+                DEFAULT_INACTIVITY_TIMEOUT_SECS,
+                DEFAULT_ABSOLUTE_TIMEOUT_SECS,
+                true,
+            ),
+            (max, max, true),
+            (1, max + 1, false),
+            (0, 60, false),
+            (-1, 60, false),
+            (61, 60, false),
+            (i64::MAX, i64::MAX, false),
+        ] {
+            assert_eq!(
+                validate_session_timeouts(inactivity, absolute).is_ok(),
+                ok,
+                "{inactivity}/{absolute}"
+            );
+        }
+    }
     use crate::test_constants::test_ipv4;
 
     /// FTA_SSL.1 - Test session creation

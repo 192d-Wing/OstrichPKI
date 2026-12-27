@@ -313,7 +313,7 @@ fn test_path_validation_with_extensions() {
 /// Tests that extension parsing is properly integrated with path validation logic
 #[test]
 fn test_extension_integration_unit() {
-    use chrono::Utc;
+    use ostrich_common::time::UtcDateTime;
     use ostrich_x509::parser::ParsedCertificate;
     use ostrich_x509::validation::extensions::{get_basic_constraints, get_key_usage};
 
@@ -322,8 +322,8 @@ fn test_extension_integration_unit() {
         serial_number: vec![0x01, 0x02, 0x03],
         subject_dn: "CN=Test CA,O=OstrichPKI".to_string(),
         issuer_dn: "CN=Root CA,O=OstrichPKI".to_string(),
-        not_before: Utc::now(),
-        not_after: Utc::now() + chrono::Duration::days(365),
+        not_before: UtcDateTime::now(),
+        not_after: UtcDateTime::now() + ostrich_common::time::Duration::days(365),
         public_key: vec![0x30, 0x82, 0x01, 0x22],
         signature: vec![0x00, 0x01, 0x02],
         signature_algorithm: "1.2.840.10045.4.3.2".to_string(),

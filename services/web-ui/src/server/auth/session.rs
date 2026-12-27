@@ -29,7 +29,7 @@
 
 #![allow(dead_code)] // Some lifecycle helpers are used only by future integration
 
-use chrono::{DateTime, Duration, Utc};
+use ostrich_common::time::{Duration, UtcDateTime};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -64,13 +64,13 @@ pub struct SessionData {
     pub roles: Vec<String>,
 
     /// Session creation time
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
 
     /// Last activity time
-    pub last_activity: DateTime<Utc>,
+    pub last_activity: UtcDateTime,
 
     /// Session expiration (absolute)
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: UtcDateTime,
 
     /// Whether the session is locked (requires re-authentication)
     pub locked: bool,
@@ -122,17 +122,17 @@ impl std::fmt::Debug for SessionData {
 impl SessionData {
     /// Check if the session has expired
     pub fn is_expired(&self) -> bool {
-        Utc::now() > self.expires_at
+        UtcDateTime::now() > self.expires_at
     }
 
     /// Check if the session should be locked due to inactivity
     pub fn should_lock(&self, inactivity_timeout: Duration) -> bool {
-        Utc::now() > self.last_activity + inactivity_timeout
+        UtcDateTime::now() > self.last_activity + inactivity_timeout
     }
 
     /// Update last activity time
     pub fn touch(&mut self) {
-        self.last_activity = Utc::now();
+        self.last_activity = UtcDateTime::now();
     }
 }
 
@@ -284,7 +284,7 @@ impl SessionManager {
         backend_token: Option<String>,
     ) -> (String, SessionData) {
         let token = Self::generate_token();
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let session = SessionData {
             id: Uuid::new_v4().to_string(),
@@ -363,7 +363,7 @@ impl SessionManager {
         }
 
         session.locked = false;
-        session.last_activity = Utc::now();
+        session.last_activity = UtcDateTime::now();
         self.store.update(token, session.clone()).await;
 
         tracing::info!(session_id = %session.id, "Session unlocked");
@@ -481,7 +481,7 @@ mod tests {
     #[tokio::test]
     async fn test_update_does_not_resurrect() {
         let store = InMemoryWebUiSessionStore::new();
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let data = SessionData {
             id: "s1".to_string(),
             user_subject: "user".to_string(),
@@ -503,7 +503,7 @@ mod tests {
 
     #[test]
     fn test_session_expiry() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let expired_session = SessionData {
             id: "test".to_string(),
             user_subject: "user".to_string(),
@@ -522,7 +522,7 @@ mod tests {
 
     #[test]
     fn test_session_should_lock() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let inactive_session = SessionData {
             id: "test".to_string(),
             user_subject: "user".to_string(),
@@ -538,5 +538,15 @@ mod tests {
 
         assert!(inactive_session.should_lock(Duration::minutes(15)));
         assert!(!inactive_session.should_lock(Duration::minutes(30)));
+    }
+
+    /// Literals recorded before the RUSTSEC-2026-0543 library change:
+    /// fix the code, never the literal.
+    /// NIST 800-53: AU-8, SA-11
+    #[test]
+    fn session_json_is_unchanged() {
+        let json = r#"{"id":"s","user_subject":"u","username":null,"email":null,"roles":[],"created_at":"2026-12-27T01:02:03.123456789Z","last_activity":"2026-12-27T01:02:03.120Z","expires_at":"2026-12-27T09:02:03Z","locked":false}"#;
+        let session: SessionData = serde_json::from_str(json).unwrap();
+        assert_eq!(serde_json::to_string(&session).unwrap(), json);
     }
 }

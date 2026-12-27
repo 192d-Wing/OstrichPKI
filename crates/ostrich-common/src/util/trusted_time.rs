@@ -17,7 +17,7 @@
 //! 2. Detect time source unavailability
 //! 3. Take appropriate action when time is unreliable
 
-use chrono::{DateTime, Duration, Utc};
+use crate::time::{Duration, UtcDateTime};
 use serde::{Deserialize, Serialize};
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -96,7 +96,7 @@ pub struct TimeSourceConfig {
     /// Time check interval in seconds
     pub check_interval_seconds: i64,
     /// Last successful time sync
-    pub last_sync: Option<DateTime<Utc>>,
+    pub last_sync: Option<UtcDateTime>,
 }
 
 impl Default for TimeSourceConfig {
@@ -153,7 +153,7 @@ impl TimeSourceConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TrustedTimestamp {
     /// The timestamp value
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: UtcDateTime,
     /// Whether this timestamp is from a trusted source
     pub is_trusted: bool,
     /// The source type that provided this timestamp
@@ -175,7 +175,7 @@ impl TrustedTimestamp {
             .unwrap_or(TimeSourceType::System);
 
         Self {
-            timestamp: Utc::now(),
+            timestamp: UtcDateTime::now(),
             is_trusted: is_reliable,
             source,
             accuracy_ms: None,
@@ -188,7 +188,7 @@ impl TrustedTimestamp {
     }
 
     /// Create a trusted timestamp from a specific datetime
-    pub fn from_datetime(dt: DateTime<Utc>, source: TimeSourceType) -> Self {
+    pub fn from_datetime(dt: UtcDateTime, source: TimeSourceType) -> Self {
         Self {
             timestamp: dt,
             is_trusted: true,
@@ -199,7 +199,7 @@ impl TrustedTimestamp {
     }
 
     /// Create an untrusted timestamp (for fallback scenarios)
-    pub fn untrusted(dt: DateTime<Utc>, reason: impl Into<String>) -> Self {
+    pub fn untrusted(dt: UtcDateTime, reason: impl Into<String>) -> Self {
         Self {
             timestamp: dt,
             is_trusted: false,
@@ -236,7 +236,7 @@ pub struct TimeStatus {
     /// Current time source
     pub source: TimeSourceType,
     /// Last successful sync time
-    pub last_sync: Option<DateTime<Utc>>,
+    pub last_sync: Option<UtcDateTime>,
     /// Estimated clock offset from trusted source (if known)
     pub clock_offset_ms: Option<i64>,
     /// Any warnings about time reliability
@@ -303,7 +303,7 @@ pub fn initialize_time_source(config: TimeSourceConfig) -> Result<(), TimeError>
     };
 
     TIME_RELIABLE.store(reliable, Ordering::SeqCst);
-    LAST_KNOWN_GOOD_TIME.store(Utc::now().timestamp(), Ordering::SeqCst);
+    LAST_KNOWN_GOOD_TIME.store(UtcDateTime::now().timestamp(), Ordering::SeqCst);
 
     Ok(())
 }
@@ -319,13 +319,13 @@ pub fn get_trusted_time() -> TrustedTimestamp {
 ///
 /// Returns the current UTC time if time source is reliable,
 /// otherwise returns an error per FPT_STM_EXT.1.3
-pub fn get_certificate_time() -> Result<DateTime<Utc>, TimeError> {
+pub fn get_certificate_time() -> Result<UtcDateTime, TimeError> {
     if !TIME_RELIABLE.load(Ordering::SeqCst) {
         return Err(TimeError::TimeSourceUnavailable(
             "Time source is not reliable for certificate operations".to_string(),
         ));
     }
-    Ok(Utc::now())
+    Ok(UtcDateTime::now())
 }
 
 /// Get current time for audit logging
@@ -338,8 +338,8 @@ pub fn get_audit_time() -> TrustedTimestamp {
 /// Validate that a timestamp is within acceptable bounds
 ///
 /// NIAP PP-CA: FPT_STM_EXT.1 - Validate timestamp reasonableness
-pub fn validate_timestamp(timestamp: DateTime<Utc>) -> Result<(), TimeError> {
-    let now = Utc::now();
+pub fn validate_timestamp(timestamp: UtcDateTime) -> Result<(), TimeError> {
+    let now = UtcDateTime::now();
     let skew = (now - timestamp).num_seconds().abs();
 
     if skew > MAX_CLOCK_SKEW_SECONDS {
@@ -355,7 +355,8 @@ pub fn validate_timestamp(timestamp: DateTime<Utc>) -> Result<(), TimeError> {
     if timestamp.timestamp() < last_good - MAX_CLOCK_SKEW_SECONDS {
         return Err(TimeError::TimeWentBackward {
             current: timestamp,
-            last_known: DateTime::from_timestamp(last_good, 0).unwrap_or(DateTime::UNIX_EPOCH),
+            last_known: UtcDateTime::from_timestamp(last_good, 0)
+                .unwrap_or(UtcDateTime::UNIX_EPOCH),
         });
     }
 
@@ -386,21 +387,21 @@ pub fn mark_time_unreliable(reason: impl Into<String>) {
 /// Mark time source as reliable after verification
 pub fn mark_time_reliable() {
     TIME_RELIABLE.store(true, Ordering::SeqCst);
-    LAST_KNOWN_GOOD_TIME.store(Utc::now().timestamp(), Ordering::SeqCst);
+    LAST_KNOWN_GOOD_TIME.store(UtcDateTime::now().timestamp(), Ordering::SeqCst);
     tracing::info!("Time source verified as reliable");
 }
 
 /// Calculate validity period from now
 ///
 /// Helper for certificate issuance
-pub fn validity_period(days: u32) -> (DateTime<Utc>, DateTime<Utc>) {
-    let not_before = Utc::now();
+pub fn validity_period(days: u32) -> (UtcDateTime, UtcDateTime) {
+    let not_before = UtcDateTime::now();
     let not_after = not_before + Duration::days(i64::from(days));
     (not_before, not_after)
 }
 
 /// Calculate validity period with explicit start time
-pub fn validity_period_from(start: DateTime<Utc>, days: u32) -> (DateTime<Utc>, DateTime<Utc>) {
+pub fn validity_period_from(start: UtcDateTime, days: u32) -> (UtcDateTime, UtcDateTime) {
     let not_after = start + Duration::days(i64::from(days));
     (start, not_after)
 }
@@ -417,16 +418,16 @@ pub enum TimeError {
     /// Clock skew exceeded acceptable threshold
     #[error("Clock skew exceeded: expected {expected}, actual {actual}, skew {skew_seconds}s")]
     ClockSkewExceeded {
-        expected: DateTime<Utc>,
-        actual: DateTime<Utc>,
+        expected: UtcDateTime,
+        actual: UtcDateTime,
         skew_seconds: i64,
     },
 
     /// Time went backward unexpectedly
     #[error("Time went backward: current {current}, last known {last_known}")]
     TimeWentBackward {
-        current: DateTime<Utc>,
-        last_known: DateTime<Utc>,
+        current: UtcDateTime,
+        last_known: UtcDateTime,
     },
 
     /// Time synchronization failed
@@ -448,7 +449,7 @@ mod tests {
         let ts = TrustedTimestamp::now();
 
         // Timestamp should be close to current time
-        let diff = (Utc::now() - ts.timestamp).num_seconds().abs();
+        let diff = (UtcDateTime::now() - ts.timestamp).num_seconds().abs();
         assert!(diff < 2);
 
         // Should have source information
@@ -505,7 +506,7 @@ mod tests {
     #[test]
     fn test_validate_timestamp() {
         // Current time should be valid
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         assert!(validate_timestamp(now).is_ok());
 
         // Old time should fail
@@ -557,14 +558,14 @@ mod tests {
         assert_eq!(diff, 365);
 
         // not_before should be close to now
-        let now_diff = (Utc::now() - not_before).num_seconds().abs();
+        let now_diff = (UtcDateTime::now() - not_before).num_seconds().abs();
         assert!(now_diff < 2);
     }
 
     /// FPT_STM_EXT.1 - Test validity period from specific start
     #[test]
     fn test_validity_period_from() {
-        let start = Utc::now() + Duration::days(1);
+        let start = UtcDateTime::now() + Duration::days(1);
         let (not_before, not_after) = validity_period_from(start, 365);
 
         assert_eq!(not_before, start);
@@ -578,7 +579,9 @@ mod tests {
         let audit_time = get_audit_time();
 
         // Should be close to current time
-        let diff = (Utc::now() - audit_time.timestamp).num_seconds().abs();
+        let diff = (UtcDateTime::now() - audit_time.timestamp)
+            .num_seconds()
+            .abs();
         assert!(diff < 2);
     }
 
@@ -590,7 +593,7 @@ mod tests {
         assert!(result.is_ok());
 
         // Should be close to current time
-        let diff = (Utc::now() - result.unwrap()).num_seconds().abs();
+        let diff = (UtcDateTime::now() - result.unwrap()).num_seconds().abs();
         assert!(diff < 2);
     }
 
@@ -623,7 +626,7 @@ mod tests {
     /// FPT_STM_EXT.1 - Test untrusted timestamp creation
     #[test]
     fn test_untrusted_timestamp() {
-        let ts = TrustedTimestamp::untrusted(Utc::now(), "Test reason");
+        let ts = TrustedTimestamp::untrusted(UtcDateTime::now(), "Test reason");
 
         assert!(!ts.is_trusted);
         assert_eq!(ts.source, TimeSourceType::System);

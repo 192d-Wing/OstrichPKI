@@ -390,7 +390,7 @@ mod tests {
     }
 
     fn qa_session() -> SessionData {
-        let now = chrono::Utc::now();
+        let now = ostrich_common::time::UtcDateTime::now();
         SessionData {
             id: "qa-session-id-SECRET".to_owned(),
             common_name: "qa-npe-cn".to_owned(),
@@ -400,7 +400,7 @@ mod tests {
             accepted_consent: true,
             created_at: now,
             last_activity: now,
-            expires_at: now + chrono::Duration::minutes(15),
+            expires_at: now + ostrich_common::time::Duration::minutes(15),
             locked: false,
         }
     }

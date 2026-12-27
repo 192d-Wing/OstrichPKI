@@ -540,7 +540,7 @@ async fn revoke_token(
 
     let mut token = map_db_token_to_service(db_token);
     token.status = TokenStatus::Revoked;
-    token.revoked_at = Some(chrono::Utc::now());
+    token.revoked_at = Some(ostrich_common::time::UtcDateTime::now());
 
     Ok(Json(token).into_response())
 }
@@ -588,7 +588,7 @@ async fn initialize_token(
 
     // Phase 1c: persist the initialization timestamp via migration 00005's
     // initialized_at column rather than only setting it in the response.
-    let now = chrono::Utc::now();
+    let now = ostrich_common::time::UtcDateTime::now();
     let updated = repo
         .update_token_lifecycle(id, Some(Some(now)), None)
         .await
@@ -676,7 +676,7 @@ async fn personalize_token(
     let mut token = map_db_token_to_service(db_token);
     token.status = TokenStatus::Active;
     token.assigned_to = Some(request.assigned_to);
-    token.personalized_at = Some(chrono::Utc::now());
+    token.personalized_at = Some(ostrich_common::time::UtcDateTime::now());
 
     Ok(Json(token).into_response())
 }

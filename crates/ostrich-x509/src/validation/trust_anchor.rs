@@ -8,7 +8,7 @@
 //! - NIAP PP-CA FMT_SMF.1: Security management functions
 
 use super::error::{Result, ValidationError};
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -46,7 +46,7 @@ pub struct TrustAnchor {
     pub trust_policies: Vec<String>, // OIDs
 
     /// When this trust anchor was added
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
 
     /// Human-readable description
     pub description: Option<String>,
@@ -67,7 +67,7 @@ impl TrustAnchor {
             certificate_der,
             name_constraints: None,
             trust_policies: Vec::new(),
-            created_at: Utc::now(),
+            created_at: UtcDateTime::now(),
             description: None,
         }
     }

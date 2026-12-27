@@ -1,7 +1,7 @@
 # Authority to Operate (ATO) Evidence Collection Guide
 
-**Document Version:** 1.10
-**Generated:** 2026-01-04 (revised 2026-10-26)
+**Document Version:** 1.11
+**Generated:** 2026-01-04 (revised 2026-12-27)
 **OstrichPKI Version:** 0.15.0
 **Framework:** NIST Risk Management Framework (RMF)
 **Compliance Standards:** NIST 800-53 Rev 5, NIAP PP-CA v2.1, FIPS 140-2/140-3
@@ -88,7 +88,7 @@ audit trail, and lifecycle state machine are complete.
 | FMT_SMR.1     | NIAP PP-CA  | SO PIN and User PIN counters tracked independently in `tokens` table; SO PIN updates go through `ScmsRepository::update_token_so_pin_attempts`. |
 | FMT_SMF.1     | NIAP PP-CA  | Lifecycle timestamps (`initialized_at`, `expires_at`) recorded by `update_token_lifecycle`; `initialize_token` handler now writes the timestamp on transition. |
 | FCS_COP.1     | NIAP PP-CA  | `token_keys.usage` array stores X.509 KeyUsage flags (RFC 5280 §4.2.1.3) per key; `token_keys.key_size` recorded for queryable strength. |
-| FPT_STM.1     | NIAP PP-CA  | All lifecycle timestamps (`initialized_at`, `expires_at`, `assigned_at`, `blocked_at`, `retired_at`) come from `Utc::now()` at the repository layer, not client input. |
+| FPT_STM.1     | NIAP PP-CA  | All lifecycle timestamps (`initialized_at`, `expires_at`, `assigned_at`, `blocked_at`, `retired_at`) come from `UtcDateTime::now()` at the repository layer, not client input. |
 | CM-3          | NIST 800-53 | Migration is forward-only, checked-in (`migrations/00005_scms_token_fields.sql`), and includes inline comments explaining each column's compliance role. |
 
 Test evidence:
@@ -904,7 +904,8 @@ the `generate_test_p256_spki` fixture now uses the software `CryptoProvider`
 (POAM-2026-10-23-16). No production code changed. The `rsa` acceptance
 (RUSTSEC-2023-0071, POAM-2026-10-23-09) stays: the only production use is
 `ostrich-acme` JWS verification, which handles RSA public keys only. `oauth2` is
-also unused and its removal is tracked as POAM-2026-10-23-23.
+also unused and its removal is tracked as POAM-2026-10-23-23 (removed
+2026-12-27, pending merge).
 
 Limits: local run only (the audit and deny exit codes were re-run by the
 compliance scribe on 2026-10-24). No CI run of the gate is recorded for this
@@ -1093,6 +1094,36 @@ Limits of this evidence:
   and they go green; first green `audit.yml` run after merge); POAM-15
   narrowed; POAM-2026-10-23-61 added
 - Test detail: [TEST_EVIDENCE.md §2.19](TEST_EVIDENCE.md#219-test-run-2026-10-28-one-cargolock-for-the-workspace-and-the-fuzz-crate)
+
+**Recorded result — 2026-12-27, advisory remediation and chrono to jiff migration (SI-2 / RA-5 / SA-22 / CM-7 / AU-8 / AU-9 / AU-10 / AC-12):**
+
+Run record `target/agent-workflow/20261227-advisory-remediation/` (`plan-jiff.md`, `impl-notes-jiff.md`, `qa-report.md`,
+`findings-security.md`, `findings-rfc.md`). Branch `claude/advisory-remediation-2026-12`, uncommitted, based on `main` @ 08ec083. QA PASS;
+RFC review PASS for the migration; security review of the migration APPROVE
+WITH MINORS, both minors (SEC-201, SEC-202) fixed. Local host: macOS.
+
+| Item | Evidence | Result |
+|------|----------|--------|
+| Trigger (RA-5) | [run 52050163519](https://github.com/192d-Wing/OstrichPKI/actions/runs/52050163519) (dependency gate), [run 52050163503](https://github.com/192d-Wing/OstrichPKI/actions/runs/52050163503) (CI, `Web UI` job) on `main` @ 08ec083 | Both failed on newly published advisories |
+| Cargo advisories (SI-2, RA-5) | `cargo audit --deny warnings`, re-run by the compliance scribe | Exit 0; 1691 advisories, 607 crates (615 on the base); ignore list unchanged (3 IDs) |
+| Cargo policy (SR-3) | `cargo deny check` 0.22.3 with a scratch copy of `deny.toml` without `git-fetch-with-cli` | Advisories, bans, licenses and sources ok. The repository's own configuration (CI pins 0.20.2) was NOT RUN |
+| Web UI advisories (SI-2, RA-5) | `pnpm audit --prod --audit-level=high` (gate form) and full `pnpm audit`, run by the compliance scribe | Gate form exit 0. The full audit first found 7 development-scope advisories (2 critical, 2 high, 3 moderate) that the gate does not see; after the `vite`, `cross-spawn`, `minimatch` and `semver` updates it reports "No known vulnerabilities found". Gate gap stays open (POAM-2026-10-23-42 (b)) |
+| Unsupported or unused components (SA-22, CM-7) | `grep` over `Cargo.lock` and the manifests | `chrono`, `oauth2`, `curve25519-dalek` and `ed25519-dalek` are no longer dependencies |
+| Timestamps unchanged (AU-8, AU-9, AU-10, SC-17) | `timestamp_contract_tests` in ten crates, `timestamp_pg_codec_tests`, hash vectors in `ostrich-db` | Expected values recorded on `chrono` pass unchanged; 12 / 12 old and new output files identical (QA); 11 / 11 mutations caught |
+| Session timeouts (AC-11, AC-12, CM-6) | `session_timeout_bounds`, `load_refuses_unusable_session_timeouts` | Out-of-range values stop startup |
+| Notify scheduler (SI-10, SI-11, SC-5) | `unreadable_schedule_is_skipped` | An unreadable row is logged and skipped |
+
+Limits of this evidence:
+
+- Local runs only. Nothing has run in GitHub Actions, on Linux, in a Docker
+  build, or against a live Postgres or NATS. The Postgres codec is tested
+  against an in-process stub server
+- Pre-existing findings recorded, not fixed: POAM-2026-10-23-62 (ACME order
+  validity), -63 (NATS credentials without required TLS), -64 (`parse_crl`
+  stub). POAM-2026-10-23-23 closed pending merge
+- Before an upgrade, operators check for dates past year 9999 and for session
+  timeouts out of range: [ADMIN_GUIDE.md §3.8](ADMIN_GUIDE.md#38-upgrade-checks-date-range-and-session-timeouts)
+- Test detail and counts: [TEST_EVIDENCE.md §2.20](TEST_EVIDENCE.md#220-test-run-2026-12-27-advisory-remediation-and-chrono-to-jiff-migration)
 
 **CM-6: CI workflow secure defaults (2026-10-23, CI hardening):**
 
@@ -2076,6 +2107,7 @@ A NIAP-compliant Public Key Infrastructure (PKI) system written in Rust.
 | CM-3 / SI-2 / SR-3 / RA-5 / SA-22 | Run record `target/agent-workflow/20261026-155231-dependabot-triage/`; merge commits dfb70d2 (#195), 8024efa (#201), 2b7698f (#200), 7fff0de (#199), 9e268f0 (#194) | Change record (2026-10-26): Dependabot PR triage disposition, PR check results and post-merge runs on 8024efa (§2.3) |
 | CM-2 / SA-15 | `rust-toolchain.toml`; `.github/workflows/ci.yml` job `Toolchain pin consistency` | Configuration baseline (toolchain 1.99.1) and its CI check |
 | CM-2 / CM-3 / SI-2 / RA-5 / SR-3 | Root `Cargo.toml` `members` (`fuzz`), `Cargo.lock`, `.github/dependabot.yml`, `.github/workflows/ci.yml` (guard step "Fuzz crate shares the root lockfile", job timeouts, job `docker-rust-stages`), `Dockerfile` (`OSTRICH_RELEASE_PACKAGES`, cargo-chef 0.1.78), `.gitlab-ci.yml` (cargo-sbom 0.10.0), `deny.toml` | Configuration baseline and local test results (2026-10-28, uncommitted): one lockfile, guard mutations, unit-graph proof of the release selection; CI runs pending (§2.3) |
+| SI-2 / RA-5 / SA-22 / CM-7 / AU-8 / AU-9 / AU-10 / AC-12 / FPT_STM.1 / FTA_SSL.3 | `Cargo.toml`, `Cargo.lock`, `services/web-ui/web/pnpm-lock.yaml`; `crates/ostrich-common/src/time/`; `crates/*/src/timestamp_contract_tests.rs`; `validate_session_timeouts` | Code implementation and local test and scan results (2026-12-27, pending merge; §2.3). No CI or live-database run yet |
 | SA-11 / SA-11(8) | `fuzz/fuzz_targets/*.rs` (12 targets), `.github/workflows/fuzz.yml` | Local test results (2026-10-28): all 12 build and run on `nightly-2026-10-23`; 7 targets cover third-party parsers only (POAM-2026-10-23-61) |
 | CM-6 | `.github/workflows/{ci,audit,hsm-integration}.yml` | CI secure defaults (§2.3 table) |
 | SA-11 / IA-7 / FCS_CKM.1 / FCS_COP.1 | `.github/workflows/hsm-integration.yml`, artifact `pkcs11-softhsm-results` | Test results: Linux run 40063317654 (SoftHSM 2.6.1, PR 181 head 44d560d), 28 passed / 0 failed / 1 ignored, exit 0 |
@@ -2340,10 +2372,10 @@ POAM-2026-10-23-56 (NIAP_GAP_ANALYSIS.md §11). Operator guidance:
 **Code evidence.** `new_order` ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 698;
 validation at line 709 before any write), `validate_order_identifiers`
 ([identifier.rs](../../crates/ostrich-acme/src/identifier.rs) line 235), `check_challenge_permitted`
-(rest.rs line 1227, called at line 1262 before network I/O),
-`check_order_finalizable` (rest.rs line 1477, called at line 1616 before the
+(rest.rs line 1229, called at line 1264 before network I/O),
+`check_order_finalizable` (rest.rs line 1479, called at line 1618 before the
 CSR match and any state change), `map_db_authorization_to_service`
-(`wildcard` only when true, rest.rs line 1835), `http01_challenge_url` and
+(`wildcard` only when true, rest.rs line 1837), `http01_challenge_url` and
 `url_connect_host` ([validation.rs](../../crates/ostrich-acme/src/validation.rs) lines 1342 and 1358).
 
 **Gate results.** The scribe row was re-run by the compliance scribe on the

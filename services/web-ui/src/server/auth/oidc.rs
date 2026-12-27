@@ -33,7 +33,7 @@ pub struct OidcClient {
 #[derive(Debug)]
 struct PkceStateData {
     verifier: String,
-    created_at: chrono::DateTime<chrono::Utc>,
+    created_at: ostrich_common::time::UtcDateTime,
 }
 
 /// User information extracted from ID token / userinfo endpoint
@@ -132,12 +132,13 @@ impl OidcClient {
                 state.clone(),
                 PkceStateData {
                     verifier,
-                    created_at: chrono::Utc::now(),
+                    created_at: ostrich_common::time::UtcDateTime::now(),
                 },
             );
 
             // Clean up old states (older than 10 minutes)
-            let cutoff = chrono::Utc::now() - chrono::Duration::minutes(10);
+            let cutoff = ostrich_common::time::UtcDateTime::now()
+                - ostrich_common::time::Duration::minutes(10);
             states.retain(|_, v| v.created_at > cutoff);
         }
 

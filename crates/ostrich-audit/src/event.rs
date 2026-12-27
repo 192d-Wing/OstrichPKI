@@ -21,7 +21,7 @@
 //! - RFC 5280: Certificate lifecycle events (issuance, revocation)
 //! - FIPS 180-4: SHA-256 for event hash computation
 
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 use sha2::{Digest, Sha256};
@@ -280,7 +280,7 @@ pub struct AuditEvent {
     ///
     /// NIST 800-53: AU-3 - Date and time of event
     /// NIAP PP-CA: FAU_GEN.1.2 - Date and time of the event
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: UtcDateTime,
 
     /// Signature over `event_hash` (AU-10 non-repudiation). Set by the sink at
     /// record time when a signing key is configured; None otherwise.
@@ -446,7 +446,7 @@ impl AuditEventBuilder {
             session_id: self.session_id,
             previous_hash: None,    // Will be set by sink
             event_hash: Vec::new(), // Will be computed by sink
-            timestamp: Utc::now(),
+            timestamp: UtcDateTime::now(),
             signature: None, // Will be set by sink if signing is configured
             signing_key_id: None,
         }

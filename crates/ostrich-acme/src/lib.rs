@@ -109,3 +109,6 @@ pub use error::{Error, Result};
 pub use order::{Order, OrderStatus};
 pub use rest::create_router;
 pub use validation::{Dns01Validator, Http01Validator, TlsAlpn01Validator};
+
+#[cfg(test)]
+mod timestamp_contract_tests;

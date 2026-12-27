@@ -13,7 +13,7 @@ use super::extensions::{check_unknown_critical_extensions, get_basic_constraints
 use super::path_builder::PathBuilder;
 use super::trust_anchor::{TrustAnchor, TrustAnchorStore};
 use crate::parser::ParsedCertificate;
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use ostrich_crypto::{Algorithm, CryptoProvider, KeyHandle, KeyType};
 use std::sync::Arc;
 
@@ -30,7 +30,7 @@ pub struct ValidationContext {
 
     /// Current date/time for validity checking
     /// RFC 5280 §6.1.1(a)
-    pub validation_time: DateTime<Utc>,
+    pub validation_time: UtcDateTime,
 
     /// Maximum path length
     pub max_path_length: usize,
@@ -50,7 +50,7 @@ impl ValidationContext {
         Self {
             certificate,
             trust_anchors,
-            validation_time: Utc::now(),
+            validation_time: UtcDateTime::now(),
             max_path_length: 10,
             check_revocation: false,    // Phase 4
             enable_aia_fetching: false, // Default: disabled per user requirement
@@ -58,7 +58,7 @@ impl ValidationContext {
     }
 
     /// Set validation time
-    pub fn with_validation_time(mut self, time: DateTime<Utc>) -> Self {
+    pub fn with_validation_time(mut self, time: UtcDateTime) -> Self {
         self.validation_time = time;
         self
     }
@@ -128,7 +128,7 @@ pub struct ValidationResult {
     pub errors: Vec<ValidationError>,
 
     /// Validation timestamp
-    pub validated_at: DateTime<Utc>,
+    pub validated_at: UtcDateTime,
 }
 
 /// Path validator
@@ -246,10 +246,7 @@ impl PathValidator {
     /// Check certificate validity period
     ///
     /// RFC 5280 §6.1.3(b)
-    fn check_validity_period(
-        cert: &ParsedCertificate,
-        validation_time: DateTime<Utc>,
-    ) -> Result<()> {
+    fn check_validity_period(cert: &ParsedCertificate, validation_time: UtcDateTime) -> Result<()> {
         if validation_time < cert.not_before {
             return Err(ValidationError::ValidityPeriod(format!(
                 "Certificate not yet valid. Valid from: {}, Current time: {}",
@@ -433,12 +430,13 @@ fn map_signature_algorithm_oid(oid: &str) -> Result<Algorithm> {
 mod tests {
     use super::*;
     use crate::validation::trust_anchor::TrustAnchor;
+    use ostrich_common::time::Duration;
 
     fn create_test_cert(
         subject: &str,
         issuer: &str,
-        not_before: DateTime<Utc>,
-        not_after: DateTime<Utc>,
+        not_before: UtcDateTime,
+        not_after: UtcDateTime,
     ) -> ParsedCertificate {
         ParsedCertificate {
             serial_number: vec![0x01],
@@ -459,7 +457,7 @@ mod tests {
 
     #[test]
     fn test_validation_context_new() {
-        let cert = create_test_cert("CN=Test", "CN=CA", Utc::now(), Utc::now());
+        let cert = create_test_cert("CN=Test", "CN=CA", UtcDateTime::now(), UtcDateTime::now());
         let store = Arc::new(TrustAnchorStore::new());
         let ctx = ValidationContext::new(cert, store);
 
@@ -470,7 +468,7 @@ mod tests {
 
     #[test]
     fn test_validation_context_builder() {
-        let cert = create_test_cert("CN=Test", "CN=CA", Utc::now(), Utc::now());
+        let cert = create_test_cert("CN=Test", "CN=CA", UtcDateTime::now(), UtcDateTime::now());
         let store = Arc::new(TrustAnchorStore::new());
         let ctx = ValidationContext::new(cert, store)
             .with_max_path_length(5)
@@ -484,12 +482,12 @@ mod tests {
 
     #[test]
     fn test_check_validity_period_valid() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let cert = create_test_cert(
             "CN=Test",
             "CN=CA",
-            now - chrono::Duration::hours(1),
-            now + chrono::Duration::hours(1),
+            now - Duration::hours(1),
+            now + Duration::hours(1),
         );
 
         let result = PathValidator::check_validity_period(&cert, now);
@@ -498,12 +496,12 @@ mod tests {
 
     #[test]
     fn test_check_validity_period_expired() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let cert = create_test_cert(
             "CN=Test",
             "CN=CA",
-            now - chrono::Duration::hours(2),
-            now - chrono::Duration::hours(1),
+            now - Duration::hours(2),
+            now - Duration::hours(1),
         );
 
         let result = PathValidator::check_validity_period(&cert, now);
@@ -512,12 +510,12 @@ mod tests {
 
     #[test]
     fn test_check_validity_period_not_yet_valid() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let cert = create_test_cert(
             "CN=Test",
             "CN=CA",
-            now + chrono::Duration::hours(1),
-            now + chrono::Duration::hours(2),
+            now + Duration::hours(1),
+            now + Duration::hours(2),
         );
 
         let result = PathValidator::check_validity_period(&cert, now);
@@ -526,7 +524,7 @@ mod tests {
 
     #[test]
     fn test_validate_with_trust_anchor() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let mut store = TrustAnchorStore::new();
 
         // Add trust anchor
@@ -541,8 +539,8 @@ mod tests {
         let cert = create_test_cert(
             "CN=End Entity,O=OstrichPKI",
             "CN=Root CA,O=OstrichPKI",
-            now - chrono::Duration::hours(1),
-            now + chrono::Duration::hours(1),
+            now - Duration::hours(1),
+            now + Duration::hours(1),
         );
 
         let ctx = ValidationContext::new(cert, Arc::new(store));
@@ -556,7 +554,7 @@ mod tests {
 
     #[test]
     fn test_validate_expired_certificate() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let mut store = TrustAnchorStore::new();
 
         let anchor = TrustAnchor::new(
@@ -570,8 +568,8 @@ mod tests {
         let cert = create_test_cert(
             "CN=End Entity,O=OstrichPKI",
             "CN=Root CA,O=OstrichPKI",
-            now - chrono::Duration::hours(2),
-            now - chrono::Duration::hours(1),
+            now - Duration::hours(2),
+            now - Duration::hours(1),
         );
 
         let ctx = ValidationContext::new(cert, Arc::new(store));

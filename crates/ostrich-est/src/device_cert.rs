@@ -105,7 +105,7 @@ impl EstDeviceCertAuthProvider {
         if cert.revoked {
             return Err(AuthError::CertificateRevoked);
         }
-        if cert.not_after <= chrono::Utc::now() {
+        if cert.not_after <= ostrich_common::time::UtcDateTime::now() {
             return Err(AuthError::CertificateExpired);
         }
 

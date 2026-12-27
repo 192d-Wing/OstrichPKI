@@ -8,7 +8,7 @@
 //! - NIST 800-53: AU-2 (auditable bulk operation), AC-3/AC-6 (submitter-owned)
 //! - NIAP PP-CA: FDP_CER_EXT.2 (CSR -> request linkage), FDP_CER_EXT.3 (state)
 
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -28,8 +28,8 @@ pub struct BulkEnrollmentJobRecord {
     pub total_count: i32,
     pub succeeded_count: i32,
     pub failed_count: i32,
-    pub created_at: DateTime<Utc>,
-    pub completed_at: Option<DateTime<Utc>>,
+    pub created_at: UtcDateTime,
+    pub completed_at: Option<UtcDateTime>,
 }
 
 /// One CSR within a bulk enrollment job and its per-CSR outcome.
@@ -51,5 +51,5 @@ pub struct BulkEnrollmentItemRecord {
     pub certificate_id: Option<Uuid>,
     /// Failure detail for a `failed` CSR; `None` on success.
     pub error: Option<String>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
 }

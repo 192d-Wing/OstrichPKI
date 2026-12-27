@@ -28,7 +28,7 @@
 //! - Section 2.7: Response freshness requirements
 
 use crate::response::OcspResponse;
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -62,15 +62,15 @@ struct CacheEntry {
     /// The cached OCSP response
     response: OcspResponse,
     /// Expiration time (from nextUpdate field in response)
-    expires_at: DateTime<Utc>,
+    expires_at: UtcDateTime,
     /// Cache insertion timestamp (for LRU eviction)
-    inserted_at: DateTime<Utc>,
+    inserted_at: UtcDateTime,
 }
 
 impl CacheEntry {
     /// Check if this entry is still valid
     fn is_valid(&self) -> bool {
-        Utc::now() < self.expires_at
+        UtcDateTime::now() < self.expires_at
     }
 }
 
@@ -203,7 +203,7 @@ impl OcspCache {
             CacheEntry {
                 response,
                 expires_at,
-                inserted_at: Utc::now(),
+                inserted_at: UtcDateTime::now(),
             },
         );
     }
@@ -256,9 +256,9 @@ impl Default for OcspCache {
 mod tests {
     use super::*;
     use crate::response::{CertStatus, SingleResponse};
-    use chrono::Duration;
+    use ostrich_common::time::Duration;
 
-    fn create_test_response(next_update: Option<DateTime<Utc>>) -> OcspResponse {
+    fn create_test_response(next_update: Option<UtcDateTime>) -> OcspResponse {
         use crate::response::ResponseStatus;
 
         OcspResponse {
@@ -269,10 +269,10 @@ mod tests {
                 issuer_key_hash: vec![0x22; 32],
                 hash_algorithm: "2.16.840.1.101.3.4.2.1".to_string(),
                 cert_status: CertStatus::Good,
-                this_update: Utc::now(),
+                this_update: UtcDateTime::now(),
                 next_update,
             }],
-            produced_at: Utc::now(),
+            produced_at: UtcDateTime::now(),
             tbs_response_data: vec![0x30, 0x00],
             signature: vec![],
             signature_algorithm: vec![],
@@ -287,7 +287,7 @@ mod tests {
         let key = CacheKey::new(vec![0x12, 0x34, 0x56], "2.16.840.1.101.3.4.2.1".to_string());
 
         // Insert response with 1-hour validity
-        let next_update = Utc::now() + Duration::seconds(3600);
+        let next_update = UtcDateTime::now() + Duration::seconds(3600);
         let response = create_test_response(Some(next_update));
 
         cache.insert(key.clone(), response.clone()).await;
@@ -310,7 +310,7 @@ mod tests {
         let key = CacheKey::new(vec![0xAB, 0xCD], "2.16.840.1.101.3.4.2.1".to_string());
 
         // Insert response that expires in 1 second
-        let next_update = Utc::now() + Duration::seconds(1);
+        let next_update = UtcDateTime::now() + Duration::seconds(1);
         let response = create_test_response(Some(next_update));
 
         cache.insert(key.clone(), response).await;
@@ -345,7 +345,7 @@ mod tests {
         // Insert 4 entries (exceeds max_entries)
         for i in 0..4 {
             let key = CacheKey::new(vec![i as u8], "2.16.840.1.101.3.4.2.1".to_string());
-            let response = create_test_response(Some(Utc::now() + Duration::seconds(3600)));
+            let response = create_test_response(Some(UtcDateTime::now() + Duration::seconds(3600)));
             cache.insert(key, response).await;
             // Small delay to ensure different insertion times
             tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;
@@ -373,7 +373,7 @@ mod tests {
         let key1 = CacheKey::new(serial.clone(), "2.16.840.1.101.3.4.2.1".to_string()); // SHA-256
         let key2 = CacheKey::new(serial.clone(), "1.3.14.3.2.26".to_string()); // SHA-1
 
-        let response = create_test_response(Some(Utc::now() + Duration::seconds(3600)));
+        let response = create_test_response(Some(UtcDateTime::now() + Duration::seconds(3600)));
         cache.insert(key1.clone(), response.clone()).await;
         cache.insert(key2.clone(), response).await;
 
@@ -396,13 +396,14 @@ mod tests {
         // Insert 3 valid responses
         for i in 0..3 {
             let key = CacheKey::new(vec![i], "2.16.840.1.101.3.4.2.1".to_string());
-            let response = create_test_response(Some(Utc::now() + Duration::seconds(3600)));
+            let response = create_test_response(Some(UtcDateTime::now() + Duration::seconds(3600)));
             cache.insert(key, response).await;
         }
 
         // Insert 1 expired response
         let expired_key = CacheKey::new(vec![0xFF], "2.16.840.1.101.3.4.2.1".to_string());
-        let expired_response = create_test_response(Some(Utc::now() - Duration::seconds(1)));
+        let expired_response =
+            create_test_response(Some(UtcDateTime::now() - Duration::seconds(1)));
         cache.insert(expired_key, expired_response).await;
 
         let (total, valid) = cache.stats().await;
@@ -417,7 +418,7 @@ mod tests {
         // Insert multiple entries
         for i in 0..5 {
             let key = CacheKey::new(vec![i], "2.16.840.1.101.3.4.2.1".to_string());
-            let response = create_test_response(Some(Utc::now() + Duration::seconds(3600)));
+            let response = create_test_response(Some(UtcDateTime::now() + Duration::seconds(3600)));
             cache.insert(key, response).await;
         }
 

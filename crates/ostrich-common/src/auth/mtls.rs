@@ -57,8 +57,8 @@
 
 use std::sync::Arc;
 
+use crate::time::UtcDateTime;
 use async_trait::async_trait;
-use chrono::Utc;
 use tracing::{debug, error, info, warn};
 
 use super::{
@@ -371,7 +371,7 @@ impl AuthProvider for CertificateAuthProvider {
             })?;
 
         // Check if session is still valid
-        if session.expires_at < Utc::now() {
+        if session.expires_at < UtcDateTime::now() {
             warn!(session_id = %session.id, "Session has expired");
             return Err(AuthError::SessionExpired);
         }
@@ -493,7 +493,7 @@ mod tests {
     struct InMemoryCertUserRepo {
         users_by_dn: Mutex<HashMap<String, UserAccount>>,
         users_by_username: Mutex<HashMap<String, UserAccount>>,
-        last_logins: Mutex<HashMap<UserId, chrono::DateTime<Utc>>>,
+        last_logins: Mutex<HashMap<UserId, UtcDateTime>>,
     }
 
     impl InMemoryCertUserRepo {
@@ -529,7 +529,10 @@ mod tests {
         }
 
         async fn update_last_login(&self, user_id: &UserId) -> AuthResult<()> {
-            self.last_logins.lock().await.insert(*user_id, Utc::now());
+            self.last_logins
+                .lock()
+                .await
+                .insert(*user_id, UtcDateTime::now());
             Ok(())
         }
     }
@@ -631,7 +634,7 @@ mod tests {
         let (cert_der, subject_dn) = test_cert("lockeduser.example.com");
         let mut account = UserAccount::new("lockeduser", vec![Role::Auditor]);
         account.status = AccountStatus::Locked;
-        account.locked_until = Some(Utc::now() + chrono::Duration::hours(1));
+        account.locked_until = Some(UtcDateTime::now() + crate::time::Duration::hours(1));
         user_repo.add_user(subject_dn, account).await;
 
         let creds = Credentials::Certificate {

@@ -37,7 +37,7 @@ async fn concurrent_appends_do_not_fork_the_chain() {
         .await
         .expect("truncate audit_events");
 
-    let created = chrono::Utc::now();
+    let created = ostrich_common::time::UtcDateTime::now();
     let mut tasks = Vec::new();
     for i in 0..32 {
         let pool = pool.clone();

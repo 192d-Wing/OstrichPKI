@@ -7,7 +7,7 @@
 //! - NIST 800-53: CM-3 (change control), AC-6 (managed by ManageNamespaces)
 //! - NIAP PP-CA: FMT_SMF.1, FDP_ACF.1 (name-based issuance constraint)
 
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -22,5 +22,5 @@ pub struct NamespaceRecord {
     pub allow: bool,
     pub description: Option<String>,
     pub created_by: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
 }

@@ -1,9 +1,9 @@
 # OstrichPKI Test Evidence Package
 
-**Document Version:** 2.12
-**Last Updated:** 2026-10-28
+**Document Version:** 2.13
+**Last Updated:** 2026-12-27
 **NIAP Reference:** ATE_COV.1, ATE_FUN.1, ATE_IND.2
-**Total Tests:** 256 unit tests passing (January 2026 baseline). Latest recorded run: 894 unit tests passed, 0 failed, 1 ignored, 2026-10-28 (§2.19, `make test-unit`, QA). Latest recorded CI live run: 2026-10-26, commit 2eb959a, live DB + SoftHSM 9 / 9, Helm 15 / 15, fuzz 0 crashes (§2.16)
+**Total Tests:** 256 unit tests passing (January 2026 baseline). Latest recorded run: 1090 passed, 0 failed, 1 ignored, 2026-12-27 (§2.20, CI-form unit tests, local). Latest recorded CI live run: 2026-10-26, commit 2eb959a, live DB + SoftHSM 9 / 9, Helm 15 / 15, fuzz 0 crashes (§2.16)
 
 ---
 
@@ -1185,6 +1185,45 @@ POAM-2026-10-23-61).
 (Makefile fuzz targets) and QA-004 (README note on killing the process
 group) were fixed in round 1; QA-003 is POAM-2026-10-23-61.
 
+### 2.20 Test Run 2026-12-27 (Advisory remediation and chrono to jiff migration)
+
+**Scope:** branch `claude/advisory-remediation-2026-12`, uncommitted, based on `main` @ 08ec083 (run record
+`target/agent-workflow/20261227-advisory-remediation/`). Dependency updates for the advisories that failed the dependency gate
+and the Web UI audit on `main`; `chrono` replaced by `jiff` behind
+`ostrich_common::time::UtcDateTime`; `oauth2` and the async-nats `nkeys`
+feature removed; notify scheduler and session-timeout fixes from review.
+**Sources:** `impl-notes-jiff.md`, `qa-report.md` (PASS), `findings-*.md`. Host:
+macOS. Only the rows marked "scribe" were re-run by the compliance scribe.
+
+| Gate | Command | Result | Counts / detail |
+|------|---------|--------|-----------------|
+| Unit (CI form) | `cargo test --workspace --lib --bins --exclude ostrich-fuzz` | PASS | 1090 passed, 0 failed, 1 ignored (base: 1033 passed, 0 failed, 1 ignored) |
+| CA gRPC mTLS | `grpc_mtls_e2e` | PASS | 39 passed |
+| Format / lint | `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `cargo check --workspace --all-features --locked` | PASS | clean |
+| Contract values on the old library | The fixed expected values run on the original `chrono` code (14 packages, QA) | PASS, 1 known difference | All pass except the `infinity` decode case: a panic on `main` (sqlx 0.9.0), an error now (sqlx 0.9.1) (QA-003) |
+| Old and new output | 126 timestamps through both versions: audit hashes in both crates, a 7-event chain, JSON, full certificate, CRL and OCSP DER (QA) | PASS | 12 / 12 output files identical |
+| Mixed versions | JSON payloads written by one version and read by the other (QA) | PASS | 6 payloads, both directions |
+| Differential | 1M values, 3M timestamp strings, 2M time strings, old against new (QA) | PASS | Only `:60` seconds and years outside the supported range differ |
+| Mutations | 11 code mutations (QA) | PASS | 11 / 11 caught |
+| Fuzz build | cargo-fuzz on nightly (QA) | PASS | 12 / 12 targets build; no fuzz run recorded |
+| Cargo advisories | `cargo audit --deny warnings` (scribe) | PASS | exit 0; 1691 advisories, 607 crates, no new ignore |
+| Cargo policy | `cargo deny check` 0.22.3, scratch configuration without `git-fetch-with-cli` | PASS (not the CI form) | The repository's own configuration was NOT RUN; CI pins 0.20.2 |
+| Web UI advisories | `pnpm audit --prod --audit-level=high` (scribe) | PASS | exit 0, also while 7 development-scope advisories were open (POAM-2026-10-23-42 (b)) |
+| Web UI full audit | `pnpm audit` (orchestrator and scribe, pnpm 9.15.9) | PASS | "No known vulnerabilities found" after the `vite`, `cross-spawn`, `minimatch` and `semver` updates; 7 before (2 critical, 2 high, 3 moderate) |
+| Web UI build | Frozen install, typecheck, lint, build (orchestrator, pnpm 9.15.9, scratch copy) | PASS | all exit 0 |
+| Live Postgres and NATS, `integration-db.yml`, PKCS#11 suite, Docker and Linux builds, a real rolling upgrade, any CI run | - | **NOT RUN** | The PR runs are the first CI evidence |
+
+**Main new tests:** `timestamp_contract_tests` in `ostrich-common`, `-x509`,
+`-db`, `-audit`, `-acme`, `-ca`, `-est`, `-kra`, `-ocsp` and `-scms`;
+`timestamp_pg_codec_tests` (sqlx codec against an in-process stub server, not
+Postgres); `session_timeout_bounds`; `load_refuses_unusable_session_timeouts`
+(web-ui, npe-portal); `is_due_vectors`; `unreadable_schedule_is_skipped`.
+
+**Known limits:** the `TIME` codec bytes were computed in Python after the
+migration, not recorded on `chrono`. `util::trusted_time::tests::test_get_certificate_time`
+failed once while its code was still on `chrono`: tests in that module share
+global state and run in parallel. It was not changed.
+
 ---
 
 ## 3. Unit Test Results
@@ -1557,6 +1596,13 @@ the root `Cargo.lock` (POAM-2026-10-23-42 (e), closed pending merge). It
 exits 1 on RUSTSEC-2026-0414 only (`pulldown-cmark`, also on the base, fixed
 on `main` by PR #224); not a green result. Local only (§2.19).
 
+**2026-12-27, advisory remediation:** `cargo audit --deny warnings` exit 0
+(1691 advisories, 607 crates), ignore list unchanged (3 IDs). Web UI: the CI
+gate form `pnpm audit --prod --audit-level=high` exits 0. A full `pnpm audit`
+found 7 development-scope advisories that the gate does not see (2 critical,
+2 high, 3 moderate); after dependency updates it reports none. The gate gap
+stays open (POAM-2026-10-23-42 (b)). Local only (§2.20).
+
 ### 5.3 License Compliance
 
 ```bash
@@ -1805,3 +1851,4 @@ cargo tarpaulin --workspace --out Html --output-dir coverage/
 | 2.10 | 2026-10-26 | OstrichPKI Team | Added §2.17, the npe-portal BFF proxy raw-path run (closes POAM-2026-10-23-46 pending first green CI run). Sections 2.13-2.16 are used by PR #190, PR #189, PR #193 and PR #207. Results: `cargo test -p ostrich-npe-portal` 42 / 0 / 0 (12 new router-level tests); `ostrich-common` lib 278 / 0 with 17 `proxy_path` tests; `ostrich-web-ui` 41 / 0. These counts were re-run by the scribe. Fuzz `fuzz_proxy_path` 259,220 runs, no crash; a mutation check was detected. The ostrich-common doc-test stage fails on macOS for an environmental reason (QA-001, aws-lc-fips dylib rpath); with an rpath workaround it passes 3 / 6 ignored. CI NOT RUN. Added a §5.4 fuzz row |
 | 2.11 | 2026-10-26 | OstrichPKI Team | Added §2.18, the ACME wildcard and IP identifier run (branch `claude/acme-wildcard-identifiers`, uncommitted): `ostrich-acme` lib 125 / 0 / 0 (re-run by the scribe); `make test-unit` 870 / 0 (orchestrator gate after fix round 2); QA rounds 0-1 PASS; fuzz `fuzz_acme_order_identifier` (new) and mutation results (3 handler call-site survivors, QA-005) recorded; integration NOT RUN. Fix-round-2 tests are coder-reported, not QA-verified. §5.4: new fuzz row. Header "latest recorded run" updated |
 | 2.12 | 2026-10-28 | OstrichPKI Team | Added §2.19, the one-Cargo.lock run (branch `claude/fuzz-single-lockfile`, uncommitted; QA PASS, not re-run by the scribe): CI-form unit tests 1033 / 0 / 1 with `--exclude ostrich-fuzz`; `make test-unit` 894 / 0 / 1; clippy and build include all 12 fuzz targets; unit-graph exclusion proof; guard mutations; all 12 fuzz targets build and smoke-run (4 previously broken fixed); `cargo audit` / `cargo deny` fail only on RUSTSEC-2026-0414 (615 crates); macOS doctest dyld failure recorded as environmental; Docker, GitLab, Linux fuzz and tarpaulin NOT RUN. §5.2: 2026-10-28 note. §5.4: smoke row and a note that the four January rows are unsupported (targets did not compile; third-party parsers only, POAM-2026-10-23-61). Header version and "latest recorded run" updated |
+| 2.13 | 2026-12-27 | OstrichPKI Team | Added §2.20, the advisory remediation and chrono to jiff run (branch `claude/advisory-remediation-2026-12`, uncommitted, based on `main` @ 08ec083; QA PASS): timestamp contract tests, old/new output comparison, session-timeout and scheduler tests, `cargo audit` exit 0. CI, live Postgres, live NATS, Docker and Linux NOT RUN. §5.2: 2026-12-27 note, including 7 npm development-scope advisories found and fixed. Header version and "latest recorded run" updated |

@@ -54,6 +54,8 @@ async fn main() -> Result<()> {
             .add_root_certificates(ca.clone())
             .require_tls(true);
     }
+    // POAM: POAM-2026-10-23-63 - without nats_ca_file nothing here requires TLS, so
+    // these credentials can be sent in cleartext (SC-8, IA-5).
     if let (Some(user), Some(pass)) = (&cfg.nats_user, &cfg.nats_password) {
         nats_opts = nats_opts.user_and_password(user.clone(), pass.as_str().to_owned());
     }

@@ -7,7 +7,7 @@
 //! - NIST 800-53: CM-2 (baseline), CM-3 (change control), CM-6 (settings)
 //! - NIAP PP-CA: FMT_SMF.1, FMT_MTD.1
 
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 
@@ -18,5 +18,5 @@ pub struct SystemConfigRecord {
     pub value: String,
     pub description: Option<String>,
     pub updated_by: String,
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcDateTime,
 }

@@ -4,7 +4,7 @@
 
 use crate::challenge::Challenge;
 use crate::order::Identifier;
-use chrono::{DateTime, Utc};
+use ostrich_common::time::{Duration, UtcDateTime};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -47,7 +47,7 @@ pub struct Authorization {
 
     /// Expiration time
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub expires: Option<DateTime<Utc>>,
+    pub expires: Option<UtcDateTime>,
 
     /// Identifier being authorized
     pub identifier: Identifier,
@@ -61,22 +61,22 @@ pub struct Authorization {
 
     /// Created timestamp
     #[serde(skip)]
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
 
     /// Updated timestamp
     #[serde(skip)]
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcDateTime,
 }
 
 impl Authorization {
     /// Create a new pending authorization
     pub fn new(order_id: Uuid, identifier: Identifier, challenges: Vec<Challenge>) -> Self {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         Self {
             id: Uuid::new_v4(),
             order_id,
             status: AuthorizationStatus::Pending,
-            expires: Some(now + chrono::Duration::hours(24)),
+            expires: Some(now + Duration::hours(24)),
             identifier,
             challenges,
             wildcard: None,
@@ -88,19 +88,19 @@ impl Authorization {
     /// Mark authorization as valid
     pub fn mark_valid(&mut self) {
         self.status = AuthorizationStatus::Valid;
-        self.updated_at = Utc::now();
+        self.updated_at = UtcDateTime::now();
     }
 
     /// Mark authorization as invalid
     pub fn mark_invalid(&mut self) {
         self.status = AuthorizationStatus::Invalid;
-        self.updated_at = Utc::now();
+        self.updated_at = UtcDateTime::now();
     }
 
     /// Deactivate authorization
     pub fn deactivate(&mut self) {
         self.status = AuthorizationStatus::Deactivated;
-        self.updated_at = Utc::now();
+        self.updated_at = UtcDateTime::now();
     }
 }
 

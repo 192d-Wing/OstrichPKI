@@ -2,7 +2,7 @@
 //!
 //! RFC 5280: X.509 certificate storage
 
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 use sqlx::FromRow;
@@ -38,12 +38,12 @@ pub struct Certificate {
     /// Certificate validity start time
     ///
     /// RFC 5280 §4.1.2.5 - Validity
-    pub not_before: DateTime<Utc>,
+    pub not_before: UtcDateTime,
 
     /// Certificate validity end time
     ///
     /// RFC 5280 §4.1.2.5 - Validity
-    pub not_after: DateTime<Utc>,
+    pub not_after: UtcDateTime,
 
     /// DER-encoded certificate
     pub der_encoded: Vec<u8>,
@@ -57,7 +57,7 @@ pub struct Certificate {
     pub revoked: bool,
 
     /// Time of revocation (if revoked)
-    pub revocation_time: Option<DateTime<Utc>>,
+    pub revocation_time: Option<UtcDateTime>,
 
     /// Reason for revocation (if revoked)
     ///
@@ -94,10 +94,10 @@ pub struct Certificate {
     pub request_id: Option<Uuid>,
 
     /// Record creation timestamp
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
 
     /// Record last update timestamp
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcDateTime,
 }
 
 impl Certificate {
@@ -108,12 +108,12 @@ impl Certificate {
         serial_number: Vec<u8>,
         subject_dn: String,
         issuer_dn: String,
-        not_before: DateTime<Utc>,
-        not_after: DateTime<Utc>,
+        not_before: UtcDateTime,
+        not_after: UtcDateTime,
         der_encoded: Vec<u8>,
         pem_encoded: String,
     ) -> Self {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         Self {
             id: Uuid::new_v4(),
             ca_id,
@@ -146,8 +146,8 @@ impl Certificate {
         serial_number: Vec<u8>,
         subject_dn: String,
         issuer_dn: String,
-        not_before: DateTime<Utc>,
-        not_after: DateTime<Utc>,
+        not_before: UtcDateTime,
+        not_after: UtcDateTime,
         der_encoded: Vec<u8>,
         pem_encoded: String,
         issuer_service: Option<String>,
@@ -155,7 +155,7 @@ impl Certificate {
         profile_name: Option<String>,
         metadata: Option<JsonValue>,
     ) -> Self {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         Self {
             id: Uuid::new_v4(),
             ca_id,
@@ -183,7 +183,7 @@ impl Certificate {
     ///
     /// RFC 5280 §4.1.2.5 - Validity period check
     pub fn is_time_valid(&self) -> bool {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         now >= self.not_before && now < self.not_after
     }
 
@@ -196,7 +196,7 @@ impl Certificate {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Duration;
+    use ostrich_common::time::Duration;
 
     #[test]
     fn test_certificate_new() {
@@ -207,8 +207,8 @@ mod tests {
             serial.clone(),
             "CN=Test Subject".to_string(),
             "CN=Test Issuer".to_string(),
-            Utc::now(),
-            Utc::now() + Duration::days(365),
+            UtcDateTime::now(),
+            UtcDateTime::now() + Duration::days(365),
             vec![0xDE, 0xAD],
             "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----".to_string(),
         );
@@ -227,8 +227,8 @@ mod tests {
             vec![0x01],
             "CN=Test".to_string(),
             "CN=CA".to_string(),
-            Utc::now(),
-            Utc::now() + Duration::days(30),
+            UtcDateTime::now(),
+            UtcDateTime::now() + Duration::days(30),
             vec![],
             String::new(),
             Some("ACME".to_string()),
@@ -251,8 +251,8 @@ mod tests {
             vec![0x01],
             "CN=Valid".to_string(),
             "CN=CA".to_string(),
-            Utc::now() - Duration::hours(1),
-            Utc::now() + Duration::days(30),
+            UtcDateTime::now() - Duration::hours(1),
+            UtcDateTime::now() + Duration::days(30),
             vec![],
             String::new(),
         );
@@ -264,8 +264,8 @@ mod tests {
             vec![0x02],
             "CN=Expired".to_string(),
             "CN=CA".to_string(),
-            Utc::now() - Duration::days(60),
-            Utc::now() - Duration::days(30),
+            UtcDateTime::now() - Duration::days(60),
+            UtcDateTime::now() - Duration::days(30),
             vec![],
             String::new(),
         );
@@ -277,8 +277,8 @@ mod tests {
             vec![0x03],
             "CN=Future".to_string(),
             "CN=CA".to_string(),
-            Utc::now() + Duration::days(30),
-            Utc::now() + Duration::days(60),
+            UtcDateTime::now() + Duration::days(30),
+            UtcDateTime::now() + Duration::days(60),
             vec![],
             String::new(),
         );
@@ -293,8 +293,8 @@ mod tests {
             vec![0x01],
             "CN=Valid".to_string(),
             "CN=CA".to_string(),
-            Utc::now() - Duration::hours(1),
-            Utc::now() + Duration::days(30),
+            UtcDateTime::now() - Duration::hours(1),
+            UtcDateTime::now() + Duration::days(30),
             vec![],
             String::new(),
         );
@@ -306,13 +306,13 @@ mod tests {
             vec![0x02],
             "CN=Revoked".to_string(),
             "CN=CA".to_string(),
-            Utc::now() - Duration::hours(1),
-            Utc::now() + Duration::days(30),
+            UtcDateTime::now() - Duration::hours(1),
+            UtcDateTime::now() + Duration::days(30),
             vec![],
             String::new(),
         );
         revoked_cert.revoked = true;
-        revoked_cert.revocation_time = Some(Utc::now());
+        revoked_cert.revocation_time = Some(UtcDateTime::now());
         revoked_cert.revocation_reason = Some(1); // keyCompromise
         assert!(!revoked_cert.is_valid());
     }
@@ -324,8 +324,8 @@ mod tests {
             vec![0x01, 0x02],
             "CN=Test".to_string(),
             "CN=CA".to_string(),
-            Utc::now(),
-            Utc::now() + Duration::days(1),
+            UtcDateTime::now(),
+            UtcDateTime::now() + Duration::days(1),
             vec![0xAB, 0xCD],
             "PEM".to_string(),
         );

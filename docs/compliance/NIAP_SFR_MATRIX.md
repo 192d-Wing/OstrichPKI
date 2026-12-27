@@ -98,7 +98,7 @@ This document provides a comprehensive mapping of all Security Functional Requir
 // From crates/ostrich-db/src/models/audit.rs
 pub struct AuditEvent {
     pub id: Option<Uuid>,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: UtcDateTime,
     pub event_type: String,
     pub actor: String,           // User/service identity
     pub resource_type: String,

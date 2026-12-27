@@ -37,10 +37,9 @@ axum = { workspace = true }
 # Config
 clap = { workspace = true, features = ["derive", "env"] }
 
-# Serialization + time
+# Serialization
 serde = { workspace = true }
 serde_json = { workspace = true }
-chrono = { workspace = true }
 
 # Zeroize SMTP relay credentials in memory (NIST 800-53 SI-12)
 zeroize = { workspace = true }

@@ -24,6 +24,7 @@
 
 use crate::{AuditEvent, Error, Result};
 use async_trait::async_trait;
+use ostrich_common::time::UtcDateTime;
 use ostrich_db::{DatabasePool, repository::AuditRepository};
 use std::time::Duration;
 
@@ -169,8 +170,8 @@ pub struct QueryCriteria {
     pub event_type: Option<String>,
 
     /// Filter by time range
-    pub start_time: Option<chrono::DateTime<chrono::Utc>>,
-    pub end_time: Option<chrono::DateTime<chrono::Utc>>,
+    pub start_time: Option<UtcDateTime>,
+    pub end_time: Option<UtcDateTime>,
 
     /// Limit number of results
     pub limit: Option<i64>,
@@ -377,12 +378,11 @@ impl AuditSink for DatabaseAuditSink {
 
     async fn record(&self, event: &mut AuditEvent) -> Result<()> {
         // Truncate to microsecond precision BEFORE hashing. Postgres timestamptz
-        // stores microseconds, so a nanosecond-precision Utc::now() would hash to
+        // stores microseconds, so a nanosecond-precision UtcDateTime::now() would hash to
         // one value here but recompute to a different value after the DB
         // round-trip, breaking verify_chain. Truncating up front makes the stored
         // hash match what the verifier recomputes from the persisted timestamp.
-        use chrono::SubsecRound;
-        event.timestamp = event.timestamp.trunc_subsecs(6);
+        event.timestamp = event.timestamp.trunc_to_micros();
 
         // NIST 800-53: AU-9(3) - read-link-hash-sign-insert is one serialised
         // unit: `begin_append` opens a transaction holding a database-wide
@@ -530,12 +530,9 @@ impl AuditSink for DatabaseAuditSink {
 /// chain order (AU-9(3), FPT_STM.1). The shift is NOT bounded to 1 µs: it is
 /// however far the head is ahead of the record (time spent waiting for the
 /// chain lock, or clock skew between writers on different hosts).
-fn chain_timestamp(
-    timestamp: chrono::DateTime<chrono::Utc>,
-    head: Option<chrono::DateTime<chrono::Utc>>,
-) -> chrono::DateTime<chrono::Utc> {
+fn chain_timestamp(timestamp: UtcDateTime, head: Option<UtcDateTime>) -> UtcDateTime {
     match head {
-        Some(head) if timestamp <= head => head + chrono::Duration::microseconds(1),
+        Some(head) if timestamp <= head => head + ostrich_common::time::Duration::microseconds(1),
         _ => timestamp,
     }
 }
@@ -559,12 +556,11 @@ pub const CALLER_OCCURRED_AT_DETAIL: &str = "caller_occurred_at";
 /// are wrapped as `{"occurred_at": .., "details": <original>}`. A caller-set
 /// `occurred_at` is never trusted: it is moved to `caller_occurred_at` unless
 /// it equals the value the sink writes. Must run before hashing.
-fn apply_chain_timestamp(event: &mut AuditEvent, head: Option<chrono::DateTime<chrono::Utc>>) {
+fn apply_chain_timestamp(event: &mut AuditEvent, head: Option<UtcDateTime>) {
     let original = event.timestamp;
     event.timestamp = chain_timestamp(original, head);
-    let occurred_at = (event.timestamp != original).then(|| {
-        serde_json::Value::String(original.to_rfc3339_opts(chrono::SecondsFormat::Micros, true))
-    });
+    let occurred_at = (event.timestamp != original)
+        .then(|| serde_json::Value::String(original.to_rfc3339_micros()));
 
     // NIST 800-53: AU-3, AU-8 - `occurred_at` is sink-owned.
     if let Some(serde_json::Value::Object(map)) = event.details.as_mut()
@@ -667,8 +663,7 @@ impl AuditSink for MemoryAuditSink {
         // The write lock is held from here to the push, so appends are
         // serialised exactly like the database sink's advisory lock; the same
         // monotonic-timestamp rule applies.
-        use chrono::SubsecRound;
-        event.timestamp = event.timestamp.trunc_subsecs(6);
+        event.timestamp = event.timestamp.trunc_to_micros();
         apply_chain_timestamp(event, events.last().map(|e| e.timestamp));
         event.previous_hash = events.last().map(|e| e.event_hash.clone());
 
@@ -817,7 +812,7 @@ mod tests {
     async fn test_memory_sink_concurrent_appends_keep_chain() {
         let sink = std::sync::Arc::new(MemoryAuditSink::new());
         // Same creation timestamp for every event, to exercise the bump.
-        let created = chrono::Utc::now();
+        let created = UtcDateTime::now();
         let mut tasks = Vec::new();
         for i in 0..64 {
             let sink = sink.clone();
@@ -851,17 +846,17 @@ mod tests {
 
     #[test]
     fn chain_timestamp_is_strictly_after_head() {
-        let t = chrono::Utc::now();
+        let t = UtcDateTime::now();
         assert_eq!(chain_timestamp(t, None), t);
         assert_eq!(
             chain_timestamp(t, Some(t)),
-            t + chrono::Duration::microseconds(1)
+            t + ostrich_common::time::Duration::microseconds(1)
         );
-        let later = t + chrono::Duration::seconds(1);
+        let later = t + ostrich_common::time::Duration::seconds(1);
         assert_eq!(chain_timestamp(later, Some(t)), later);
         assert_eq!(
             chain_timestamp(t, Some(later)),
-            later + chrono::Duration::microseconds(1)
+            later + ostrich_common::time::Duration::microseconds(1)
         );
     }
 
@@ -869,8 +864,7 @@ mod tests {
     /// `details.occurred_at`; an unbumped one is unchanged.
     #[test]
     fn apply_chain_timestamp_preserves_original_time() {
-        use chrono::SubsecRound;
-        let t = chrono::Utc::now().trunc_subsecs(6);
+        let t = UtcDateTime::now().trunc_to_micros();
         let build = || {
             AuditEventBuilder::new(
                 EventType::System,
@@ -883,19 +877,25 @@ mod tests {
         };
 
         let mut later = build();
-        later.timestamp = t + chrono::Duration::seconds(1);
+        later.timestamp = t + ostrich_common::time::Duration::seconds(1);
         apply_chain_timestamp(&mut later, Some(t));
-        assert_eq!(later.timestamp, t + chrono::Duration::seconds(1));
+        assert_eq!(
+            later.timestamp,
+            t + ostrich_common::time::Duration::seconds(1)
+        );
         assert!(later.details.is_none(), "unbumped record unchanged");
 
         // Head 3 s ahead (skew / lock wait): shifted by more than 1 µs.
-        let head = t + chrono::Duration::seconds(3);
+        let head = t + ostrich_common::time::Duration::seconds(3);
         let mut bumped = build();
         bumped.timestamp = t;
         apply_chain_timestamp(&mut bumped, Some(head));
-        assert_eq!(bumped.timestamp, head + chrono::Duration::microseconds(1));
+        assert_eq!(
+            bumped.timestamp,
+            head + ostrich_common::time::Duration::microseconds(1)
+        );
         let d = bumped.details.as_ref().expect("details");
-        let occurred: chrono::DateTime<chrono::Utc> = d[OCCURRED_AT_DETAIL]
+        let occurred: UtcDateTime = d[OCCURRED_AT_DETAIL]
             .as_str()
             .expect("string")
             .parse()
@@ -910,15 +910,12 @@ mod tests {
         apply_chain_timestamp(&mut with, Some(head));
         let d = with.details.as_ref().expect("details");
         assert_eq!(d["k"], 1);
-        assert_eq!(
-            d[OCCURRED_AT_DETAIL],
-            t.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
-        );
+        assert_eq!(d[OCCURRED_AT_DETAIL], t.to_rfc3339_micros());
         assert_eq!(d[CALLER_OCCURRED_AT_DETAIL], "caller");
 
         // ... also on an unbumped record (no sink value at all).
         let mut unbumped = build();
-        unbumped.timestamp = t + chrono::Duration::seconds(10);
+        unbumped.timestamp = t + ostrich_common::time::Duration::seconds(10);
         unbumped.details = Some(serde_json::json!({"occurred_at": "caller"}));
         apply_chain_timestamp(&mut unbumped, Some(head));
         let d = unbumped.details.as_ref().expect("details");
@@ -928,7 +925,7 @@ mod tests {
         // A caller value equal to the sink's is kept as is.
         let mut same = build();
         same.timestamp = t;
-        let expected = t.to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
+        let expected = t.to_rfc3339_micros();
         same.details = Some(serde_json::json!({ "occurred_at": expected }));
         apply_chain_timestamp(&mut same, Some(head));
         let d = same.details.as_ref().expect("details");
@@ -950,7 +947,7 @@ mod tests {
     #[tokio::test]
     async fn memory_sink_records_occurred_at_when_bumped() {
         let sink = MemoryAuditSink::new();
-        let created = chrono::Utc::now();
+        let created = UtcDateTime::now();
         for _ in 0..2 {
             let mut event = AuditEventBuilder::new(
                 EventType::System,

@@ -48,7 +48,7 @@ pub enum Error {
     /// Approval request expired
     #[error("Approval request expired at {expired_at}")]
     ApprovalRequestExpired {
-        expired_at: chrono::DateTime<chrono::Utc>,
+        expired_at: ostrich_common::time::UtcDateTime,
     },
 
     /// Approval request not found

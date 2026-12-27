@@ -1,9 +1,9 @@
 //! notify-service database access (its own Postgres).
 
 use anyhow::Result;
-use chrono::{DateTime, NaiveTime, Utc};
+use ostrich_common::time::{TimeOfDay, UtcDateTime};
 use sqlx::Row;
-use sqlx::postgres::PgPoolOptions;
+use sqlx::postgres::{PgPoolOptions, PgRow};
 
 use crate::contract::{NotifyMessage, parse_time};
 
@@ -20,10 +20,10 @@ pub async fn connect(url: &str) -> Result<Pool> {
 /// A stored, active notification schedule.
 pub struct Schedule {
     pub certificate: String,
-    pub valid_to: DateTime<Utc>,
+    pub valid_to: UtcDateTime,
     pub notification_emails: Vec<String>,
     pub frequency: String,
-    pub notification_time: NaiveTime,
+    pub notification_time: TimeOfDay,
     pub notification_days: Vec<String>,
     pub subject: String,
     pub body: String,
@@ -78,7 +78,11 @@ pub async fn deactivate(pool: &Pool, certificate: &str) -> Result<()> {
     Ok(())
 }
 
-/// All active schedules.
+/// All active schedules. A row that cannot be decoded is logged and skipped, so
+/// one bad schedule cannot stop expiry notices for every other certificate.
+///
+/// COMPLIANCE MAPPING:
+/// - NIST 800-53: SI-10 (stored input validation), SC-5, SI-11 (error handling)
 pub async fn list_active(pool: &Pool) -> Result<Vec<Schedule>> {
     let rows = sqlx::query(
         r#"SELECT certificate, valid_to, notification_emails, frequency,
@@ -87,20 +91,41 @@ pub async fn list_active(pool: &Pool) -> Result<Vec<Schedule>> {
     )
     .fetch_all(pool)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(|r| Schedule {
-            certificate: r.get("certificate"),
-            valid_to: r.get("valid_to"),
-            notification_emails: r.get("notification_emails"),
-            frequency: r.get("frequency"),
-            notification_time: r.get("notification_time"),
-            notification_days: r.get("notification_days"),
-            subject: r.get("subject"),
-            body: r.get("body"),
-            notify_days_before: r.get("notify_days_before"),
-        })
-        .collect())
+    Ok(keep_readable(rows.iter().map(|r| {
+        let certificate = r.try_get("certificate").unwrap_or_default();
+        (certificate, decode_schedule(r))
+    })))
+}
+
+/// Decode one `schedules` row. Never panics (`Row::get` would).
+fn decode_schedule(r: &PgRow) -> sqlx::Result<Schedule> {
+    Ok(Schedule {
+        certificate: r.try_get("certificate")?,
+        valid_to: r.try_get("valid_to")?,
+        notification_emails: r.try_get("notification_emails")?,
+        frequency: r.try_get("frequency")?,
+        notification_time: r.try_get("notification_time")?,
+        notification_days: r.try_get("notification_days")?,
+        subject: r.try_get("subject")?,
+        body: r.try_get("body")?,
+        notify_days_before: r.try_get("notify_days_before")?,
+    })
+}
+
+/// Drop the schedules that failed to decode, logging each with its certificate.
+fn keep_readable(rows: impl Iterator<Item = (String, sqlx::Result<Schedule>)>) -> Vec<Schedule> {
+    rows.filter_map(|(certificate, decoded)| {
+        decoded
+            .inspect_err(|error| {
+                tracing::error!(
+                    %certificate,
+                    %error,
+                    "schedule row cannot be read; no expiry notices are sent for it"
+                );
+            })
+            .ok()
+    })
+    .collect()
 }
 
 /// Atomically claim a (certificate, window) send slot. Returns true if this
@@ -175,4 +200,42 @@ pub async fn mark_sent(pool: &Pool, certificate: &str, window_key: &str) -> Resu
     .execute(pool)
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn schedule(certificate: &str) -> Schedule {
+        Schedule {
+            certificate: certificate.to_string(),
+            valid_to: UtcDateTime::UNIX_EPOCH,
+            notification_emails: vec![],
+            frequency: "daily".to_string(),
+            notification_time: parse_time("08:00"),
+            notification_days: vec![],
+            subject: String::new(),
+            body: String::new(),
+            notify_days_before: 30,
+        }
+    }
+
+    /// One undecodable row must not cost the other certificates their notices.
+    #[test]
+    fn unreadable_schedule_is_skipped() {
+        let bad = sqlx::Error::ColumnDecode {
+            index: "notification_time".to_string(),
+            source: "out of range".into(),
+        };
+        let rows = vec![
+            ("a".to_string(), Ok(schedule("a"))),
+            ("b".to_string(), Err(bad)),
+            ("c".to_string(), Ok(schedule("c"))),
+        ];
+        let kept: Vec<_> = keep_readable(rows.into_iter())
+            .into_iter()
+            .map(|s| s.certificate)
+            .collect();
+        assert_eq!(kept, ["a", "c"]);
+    }
 }

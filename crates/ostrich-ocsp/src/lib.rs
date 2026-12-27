@@ -51,3 +51,6 @@ pub use request::OcspRequest;
 pub use responder::OcspResponder;
 pub use response::{CertStatus, OcspResponse, ResponseStatus, SingleResponse};
 pub use rest::create_router;
+
+#[cfg(test)]
+mod timestamp_contract_tests;

@@ -26,8 +26,8 @@ use crate::{
     Error, Result,
     approval::{ApprovalConfig, ApprovalEngine, RequestType},
 };
-use chrono::{DateTime, Utc};
 use ostrich_audit::{AuditEventBuilder, AuditSink, EventOutcome, EventType};
+use ostrich_common::time::UtcDateTime;
 use ostrich_common::types::{DistinguishedName, SerialNumber};
 use ostrich_crypto::{CryptoProvider, KeyHandle};
 use ostrich_db::{
@@ -202,8 +202,8 @@ pub struct IssuedCertificate {
     pub pem_encoded: String,
 
     /// Validity period
-    pub not_before: DateTime<Utc>,
-    pub not_after: DateTime<Utc>,
+    pub not_before: UtcDateTime,
+    pub not_after: UtcDateTime,
 }
 
 /// Certificate issuer
@@ -837,8 +837,8 @@ impl CertificateIssuer {
             profile_name: Some(request.profile_name.clone()),
             metadata: request.metadata.clone(),
             request_id: Some(request_id),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: UtcDateTime::now(),
+            updated_at: UtcDateTime::now(),
         };
 
         let cert_repo = CertificateRepository::new(self.db_pool.clone());

@@ -14,7 +14,8 @@ description = "Shared NATS message contract for the OstrichPKI certificate-expir
 # (no hand-duplicated JSON shapes).
 [dependencies]
 serde = { workspace = true }
-chrono = { workspace = true }
+# `UtcDateTime` (both users of this crate already depend on it).
+ostrich-common = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }

@@ -42,8 +42,8 @@
 //! - Key recovery procedures per Part 2
 
 use crate::{Error, Result, ShamirSecretSharing};
-use chrono::{DateTime, Utc};
 use ostrich_audit::{AuditEventBuilder, AuditSink, EventOutcome, EventType};
+use ostrich_common::time::UtcDateTime;
 use ostrich_crypto::CryptoProvider;
 use ostrich_db::DatabasePool;
 use serde::{Deserialize, Serialize};
@@ -82,7 +82,7 @@ pub struct RecoveryShare {
     pub agent_id: Uuid,
 
     /// Timestamp when share was submitted
-    pub submitted_at: DateTime<Utc>,
+    pub submitted_at: UtcDateTime,
 }
 
 /// Key recovery request
@@ -148,10 +148,10 @@ pub struct RecoverySession {
     pub approved_by: Option<String>,
 
     /// Created at
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
 
     /// Completed at
-    pub completed_at: Option<DateTime<Utc>>,
+    pub completed_at: Option<UtcDateTime>,
 }
 
 /// Key recovery service
@@ -476,7 +476,7 @@ mod tests {
             requestor: "admin".to_string(),
             justification: "Test recovery".to_string(),
             approved_by: None,
-            created_at: chrono::Utc::now(),
+            created_at: UtcDateTime::now(),
             completed_at: None,
         };
 
@@ -506,7 +506,7 @@ mod tests {
             index: 1,
             value: vec![1, 2, 3, 4, 5],
             agent_id: Uuid::new_v4(),
-            submitted_at: chrono::Utc::now(),
+            submitted_at: UtcDateTime::now(),
         };
 
         assert_eq!(share.index, 1);

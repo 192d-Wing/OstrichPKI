@@ -23,8 +23,8 @@
 
 use crate::issuance::{AuthenticatedCaller, add_caller_details, audit_identity};
 use crate::{Error, Result};
-use chrono::{DateTime, Utc};
 use ostrich_audit::{AuditEvent, AuditEventBuilder, AuditSink, EventOutcome, EventType};
+use ostrich_common::time::UtcDateTime;
 use ostrich_crypto::{CryptoProvider, KeyHandle};
 use ostrich_db::{
     DatabasePool, Uuid,
@@ -860,7 +860,7 @@ impl RevocationManager {
     pub async fn revocation_status(
         &self,
         certificate_id: &Uuid,
-    ) -> Result<(bool, Option<DateTime<Utc>>, Option<i32>)> {
+    ) -> Result<(bool, Option<UtcDateTime>, Option<i32>)> {
         let cert_repo = CertificateRepository::new(self.db_pool.clone());
         let cert = cert_repo
             .find_by_id(*certificate_id)
@@ -878,10 +878,10 @@ pub struct GeneratedCrl {
     pub crl_number: u64,
 
     /// This update time
-    pub this_update: DateTime<Utc>,
+    pub this_update: UtcDateTime,
 
     /// Next update time
-    pub next_update: DateTime<Utc>,
+    pub next_update: UtcDateTime,
 
     /// Number of revoked certificates
     pub revoked_count: usize,

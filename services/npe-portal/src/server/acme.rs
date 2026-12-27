@@ -375,7 +375,7 @@ fn leaf_not_after_unix(cert_chain_pem: &str) -> anyhow::Result<i64> {
 /// Whether `not_after` is within `renew_before_days` of now (i.e. due to renew).
 fn is_due_for_renewal(not_after_unix: i64, renew_before_days: i64) -> bool {
     let renew_at = not_after_unix - renew_before_days * 86_400;
-    chrono::Utc::now().timestamp() >= renew_at
+    ostrich_common::time::UtcDateTime::now().timestamp() >= renew_at
 }
 
 fn bundle_path(cache_dir: &str) -> PathBuf {
@@ -530,7 +530,7 @@ pub async fn renewal_loop(
         // short-lived certs (lifetime < renew_before_days): such a cert is always
         // "due", so without the floor the loop would re-enroll back-to-back.
         let renew_at = not_after_unix - cfg.renew_before_days * 86_400;
-        let now = chrono::Utc::now().timestamp();
+        let now = ostrich_common::time::UtcDateTime::now().timestamp();
         let wait = Duration::from_secs((renew_at - now).max(0) as u64).max(MIN_RENEWAL_RECHECK);
         tokio::time::sleep(wait).await;
 
@@ -655,7 +655,7 @@ mod tests {
 
     #[test]
     fn is_due_for_renewal_respects_window() {
-        let now = chrono::Utc::now().timestamp();
+        let now = ostrich_common::time::UtcDateTime::now().timestamp();
         // Expires in 10 days, renew window 30 days -> due now.
         assert!(is_due_for_renewal(now + 10 * 86_400, 30));
         // Expires in 60 days, renew window 30 days -> not yet.
@@ -667,7 +667,7 @@ mod tests {
         let (cert_pem, _key_pem) = self_signed_pem();
         let na = leaf_not_after_unix(&cert_pem).unwrap();
         assert!(
-            na > chrono::Utc::now().timestamp(),
+            na > ostrich_common::time::UtcDateTime::now().timestamp(),
             "cert should not be expired"
         );
     }

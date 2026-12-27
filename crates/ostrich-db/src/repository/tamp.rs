@@ -13,7 +13,7 @@
 //! - RFC 5934 §1.3.2 (trust anchor store), §4.1 (sequence numbers)
 
 use crate::{DatabasePool, Result};
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use uuid::Uuid;
 
 /// A managed TAMP target (a module, community set, URI, or broadcast).
@@ -23,8 +23,8 @@ pub struct TampTargetRow {
     pub label: String,
     pub target_der: Vec<u8>,
     pub uses_apex: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
+    pub updated_at: UtcDateTime,
 }
 
 /// A trust anchor installed in a target's store.
@@ -37,7 +37,7 @@ pub struct TampTrustAnchorRow {
     pub ta_title: Option<String>,
     pub is_apex: bool,
     pub ta_der: Vec<u8>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
 }
 
 /// A single mutation to a target's trust-anchor store, applied as part of an

@@ -22,8 +22,8 @@
 
 use crate::DatabasePool;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use ostrich_common::auth::{Session, SessionError, SessionStatus, SessionStore};
+use ostrich_common::time::UtcDateTime;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 use uuid::Uuid;
@@ -95,13 +95,13 @@ fn row_to_session(row: &PgRow) -> Result<Session, SessionError> {
         ip_address: row.try_get("ip_address").map_err(backend)?,
         user_agent: row.try_get("user_agent").map_err(backend)?,
         created_at: row
-            .try_get::<DateTime<Utc>, _>("created_at")
+            .try_get::<UtcDateTime, _>("created_at")
             .map_err(backend)?,
         last_activity: row
-            .try_get::<DateTime<Utc>, _>("last_activity")
+            .try_get::<UtcDateTime, _>("last_activity")
             .map_err(backend)?,
         expires_at: row
-            .try_get::<DateTime<Utc>, _>("expires_at")
+            .try_get::<UtcDateTime, _>("expires_at")
             .map_err(backend)?,
         metadata: row.try_get("metadata").map_err(backend)?,
     })
@@ -280,7 +280,7 @@ impl SessionStore for DbSessionStore {
         Ok(result.rows_affected())
     }
 
-    async fn lock_idle(&self, idle_before: DateTime<Utc>) -> Result<u64, SessionError> {
+    async fn lock_idle(&self, idle_before: UtcDateTime) -> Result<u64, SessionError> {
         // Lazy locking only fires when a session is validated; an abandoned
         // `active` session never freed the per-user cap until absolute expiry.
         // Lock those idle past the inactivity window so the cap reflects truly

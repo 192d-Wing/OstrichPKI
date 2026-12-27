@@ -12,7 +12,7 @@
 //! - NIAP PP-CA: FCS_STG_EXT.1 - provider_type records HSM vs software storage
 //! - RFC 5280 §4.1 - CA certificate fields
 
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use sqlx::FromRow;
 use uuid::Uuid;
 
@@ -39,8 +39,8 @@ pub struct CaKey {
     /// Whether the key was created extractable (must be false for CA keys,
     /// NIAP PP-CA FCS_STG_EXT.1)
     pub extractable: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
+    pub updated_at: UtcDateTime,
 }
 
 /// CA certificate
@@ -55,8 +55,8 @@ pub struct CaCertificate {
     pub serial_number: Vec<u8>,
     pub subject_dn: String,
     pub issuer_dn: String,
-    pub not_before: DateTime<Utc>,
-    pub not_after: DateTime<Utc>,
+    pub not_before: UtcDateTime,
+    pub not_after: UtcDateTime,
     pub der_encoded: Vec<u8>,
     pub pem_encoded: String,
     /// True for self-signed root CAs
@@ -65,13 +65,14 @@ pub struct CaCertificate {
     pub parent_ca_id: Option<Uuid>,
     /// RFC 5280 §4.2.1.9 - basicConstraints pathLenConstraint
     pub path_len_constraint: Option<i32>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
+    pub updated_at: UtcDateTime,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ostrich_common::time::Duration;
 
     #[test]
     fn ca_key_construction() {
@@ -84,8 +85,8 @@ mod tests {
             provider_slot_id: Some(0),
             key_id: vec![1, 2, 3, 4],
             extractable: false,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: UtcDateTime::now(),
+            updated_at: UtcDateTime::now(),
         };
         assert!(!key.extractable, "CA keys must be non-extractable");
         assert_eq!(key.provider_type, "Pkcs11");
@@ -93,7 +94,7 @@ mod tests {
 
     #[test]
     fn ca_certificate_root_has_no_parent() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let cert = CaCertificate {
             id: Uuid::new_v4(),
             ca_key_id: Uuid::new_v4(),
@@ -101,7 +102,7 @@ mod tests {
             subject_dn: "CN=Ostrich Root CA".to_string(),
             issuer_dn: "CN=Ostrich Root CA".to_string(),
             not_before: now,
-            not_after: now + chrono::Duration::days(3650),
+            not_after: now + Duration::days(3650),
             der_encoded: vec![0x30],
             pem_encoded: "-----BEGIN CERTIFICATE-----".to_string(),
             is_root: true,

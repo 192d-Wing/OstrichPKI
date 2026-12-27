@@ -54,3 +54,6 @@ pub use grpc::CaGrpcService;
 pub use issuance::{AuthenticatedCaller, CertificateIssuer, IssuanceRequest};
 pub use rest::create_router;
 pub use revocation::{CrlActor, RevocationManager, RevocationRequest};
+
+#[cfg(test)]
+mod timestamp_contract_tests;

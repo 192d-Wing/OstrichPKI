@@ -87,11 +87,11 @@ COPY config/ ./config/
 # every other member, not only the shipped binaries, so Cargo's feature
 # unification (and with it the shipped binaries' feature set) stays identical
 # to `cargo build --workspace`: a shipped-only list drops dependency features
-# that other members enable (e.g. ed25519-dalek/curve25519-dalek `zeroize`,
-# reqwest/hyper-rustls TLS features). ci.yml (`Fuzz crate shares the root
-# lockfile`) fails if this list drifts from the workspace members, and a
-# shipped binary whose package were missing would fail its runtime-stage
-# `COPY --from=builder` loudly. `--locked`: build exactly Cargo.lock.
+# that other members enable (e.g. reqwest/hyper-rustls TLS features). ci.yml
+# (`Fuzz crate shares the root lockfile`) fails if this list drifts from the
+# workspace members, and a shipped binary whose package were missing would fail
+# its runtime-stage `COPY --from=builder` loudly. `--locked`: build exactly
+# Cargo.lock.
 # COMPLIANCE MAPPING:
 # - NIST 800-53: CM-2 (Baseline Configuration), SR-3 (Supply Chain Controls),
 #   SA-15 (Development Process) - no fuzz-only build script in the release

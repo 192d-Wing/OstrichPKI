@@ -153,7 +153,7 @@ async fn issued_certificates_carry_aia_extension_verified_by_openssl() {
         .await
         .unwrap();
 
-    let now = chrono::Utc::now();
+    let now = ostrich_common::time::UtcDateTime::now();
     let ca_certificate = Certificate {
         id: ca_cert_row.id,
         ca_id: ca_cert_row.id,

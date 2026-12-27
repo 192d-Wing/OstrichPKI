@@ -452,7 +452,7 @@ impl CertificateAuthorityService for CaGrpcService {
         // Return response with current time as revocation time
         let response = RevokeCertificateResponse {
             success: true,
-            revocation_time: chrono::Utc::now().timestamp(),
+            revocation_time: ostrich_common::time::UtcDateTime::now().timestamp(),
         };
 
         Ok(Response::new(response))

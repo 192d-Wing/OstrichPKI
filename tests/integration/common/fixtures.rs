@@ -61,14 +61,14 @@ pub async fn generate_test_p256_spki() -> Vec<u8> {
 /// - FIPS 186-5: EdDSA (Ed25519) key generation (test fixture)
 /// - RFC 8410: Ed25519 algorithm identifier in SubjectPublicKeyInfo
 pub fn generate_test_ed25519_spki() -> Vec<u8> {
-    use ed25519_dalek::pkcs8::EncodePublicKey;
-    let signing_key = ed25519_dalek::SigningKey::generate(&mut rand::thread_rng());
-    signing_key
-        .verifying_key()
-        .to_public_key_der()
-        .expect("Failed to encode Ed25519 SubjectPublicKeyInfo")
-        .as_bytes()
-        .to_vec()
+    use aws_lc_rs::encoding::{AsDer, PublicKeyX509Der};
+    use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+    let key_pair = Ed25519KeyPair::generate().expect("Failed to generate Ed25519 key");
+    let spki: PublicKeyX509Der<'_> = key_pair
+        .public_key()
+        .as_der()
+        .expect("Failed to encode Ed25519 SubjectPublicKeyInfo");
+    spki.as_ref().to_vec()
 }
 
 /// Placeholder ML-DSA-65 SubjectPublicKeyInfo (FIPS 204)
@@ -303,5 +303,17 @@ mod tests {
         let thumbprint = jwk.thumbprint();
         // SHA-256 base64url encoded should be 43 characters
         assert_eq!(thumbprint.len(), 43);
+    }
+
+    /// RFC 8410 §4: an Ed25519 SubjectPublicKeyInfo is a fixed 12-byte header
+    /// (id-Ed25519, parameters absent) followed by the 32-byte key.
+    #[test]
+    fn ed25519_spki_fixture_is_rfc8410() {
+        const HEADER: [u8; 12] = [
+            0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+        ];
+        let spki = generate_test_ed25519_spki();
+        assert_eq!(spki.len(), 44);
+        assert_eq!(spki[..12], HEADER);
     }
 }

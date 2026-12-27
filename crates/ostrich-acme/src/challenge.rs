@@ -39,7 +39,7 @@
 //! - RFC 8555 §8.4: DNS-01 challenge
 //! - RFC 8737: TLS-ALPN-01 challenge
 
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -108,22 +108,22 @@ pub struct Challenge {
 
     /// Validation timestamp
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub validated: Option<DateTime<Utc>>,
+    pub validated: Option<UtcDateTime>,
 
     /// Created timestamp
     #[serde(skip)]
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
 
     /// Updated timestamp
     #[serde(skip)]
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcDateTime,
 }
 
 impl Challenge {
     /// Create a new pending challenge
     pub fn new(authorization_id: Uuid, challenge_type: ChallengeType, token: String) -> Self {
         let id = Uuid::new_v4();
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         Self {
             id,
@@ -142,21 +142,21 @@ impl Challenge {
     /// Mark challenge as processing
     pub fn mark_processing(&mut self) {
         self.status = ChallengeStatus::Processing;
-        self.updated_at = Utc::now();
+        self.updated_at = UtcDateTime::now();
     }
 
     /// Mark challenge as valid
     pub fn mark_valid(&mut self) {
         self.status = ChallengeStatus::Valid;
-        self.validated = Some(Utc::now());
-        self.updated_at = Utc::now();
+        self.validated = Some(UtcDateTime::now());
+        self.updated_at = UtcDateTime::now();
     }
 
     /// Mark challenge as invalid
     pub fn mark_invalid(&mut self, error: serde_json::Value) {
         self.status = ChallengeStatus::Invalid;
         self.error = Some(error);
-        self.updated_at = Utc::now();
+        self.updated_at = UtcDateTime::now();
     }
 
     /// Compute key authorization

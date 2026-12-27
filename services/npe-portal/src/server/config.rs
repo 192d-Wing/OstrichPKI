@@ -388,6 +388,11 @@ impl NpePortalConfig {
             .with_context(|| format!("Failed to read config file: {}", path.display()))?;
         let config: Self = serde_json::from_str(&content)
             .with_context(|| format!("Failed to parse config file: {}", path.display()))?;
+        ostrich_common::auth::session::validate_session_timeouts(
+            config.session.inactivity_timeout_secs,
+            config.session.absolute_timeout_secs,
+        )
+        .with_context(|| format!("Invalid config file: {}", path.display()))?;
         Ok(config)
     }
 }
@@ -438,5 +443,25 @@ mod tests {
         // Defaults applied.
         assert_eq!(config.session.inactivity_timeout_secs, 1800);
         assert_eq!(config.session.cookie_name, "ostrich_npe_session");
+    }
+
+    /// A timeout that would disable the lock (or overflow) stops startup.
+    #[tokio::test]
+    async fn load_refuses_unusable_session_timeouts() {
+        let dir = std::env::temp_dir();
+        for (name, inactivity, absolute, ok) in [
+            ("ok", 1800i64, 28800i64, true),
+            ("huge", 1800, 252_000_000_000, false),
+            ("zero", 0, 28800, false),
+        ] {
+            let mut json = serde_json::to_value(NpePortalConfig::default()).expect("json");
+            json["session"]["inactivityTimeoutSecs"] = inactivity.into();
+            json["session"]["absoluteTimeoutSecs"] = absolute.into();
+            let path = dir.join(format!("ostrich-npe-{}-{name}.json", std::process::id()));
+            std::fs::write(&path, json.to_string()).expect("write config");
+            let loaded = NpePortalConfig::load(&path).await;
+            std::fs::remove_file(&path).ok();
+            assert_eq!(loaded.is_ok(), ok, "{name}: {:?}", loaded.err());
+        }
     }
 }

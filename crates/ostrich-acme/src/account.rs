@@ -3,7 +3,7 @@
 //! RFC 8555 §7.1.2: Account objects
 //! RFC 8555 §7.3: Account management
 
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -55,11 +55,11 @@ pub struct Account {
 
     /// Created timestamp
     #[serde(skip)]
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
 
     /// Updated timestamp
     #[serde(skip)]
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcDateTime,
 }
 
 /// External account binding
@@ -106,15 +106,15 @@ impl Account {
             external_account_binding: None,
             orders: format!("/acme/account/{}/orders", id),
             key,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: UtcDateTime::now(),
+            updated_at: UtcDateTime::now(),
         }
     }
 
     /// Deactivate account
     pub fn deactivate(&mut self) {
         self.status = AccountStatus::Deactivated;
-        self.updated_at = Utc::now();
+        self.updated_at = UtcDateTime::now();
     }
 }
 

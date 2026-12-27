@@ -9,7 +9,7 @@
 
 use super::error::Result;
 use crate::parser::ParsedCertificate;
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 
 /// Revocation status of a certificate
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,7 +23,7 @@ pub enum RevocationStatus {
         reason: String,
 
         /// Revocation time
-        revoked_at: DateTime<Utc>,
+        revoked_at: UtcDateTime,
     },
 
     /// Revocation status unknown (OCSP/CRL unavailable)
@@ -110,8 +110,8 @@ mod tests {
             serial_number: vec![0x01],
             subject_dn: "CN=Test".to_string(),
             issuer_dn: "CN=CA".to_string(),
-            not_before: Utc::now(),
-            not_after: Utc::now(),
+            not_before: UtcDateTime::now(),
+            not_after: UtcDateTime::now(),
             public_key: vec![],
             signature: vec![],
             signature_algorithm: "1.2.840.10045.4.3.2".to_string(),
@@ -156,7 +156,7 @@ mod tests {
 
     #[test]
     fn test_revocation_status_revoked() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let status = RevocationStatus::Revoked {
             reason: "keyCompromise".to_string(),
             revoked_at: now,

@@ -166,7 +166,7 @@ async fn ca_emits_signed_audit_records_verifiable_with_ca_public_key() {
         .expect("register CA certificate");
 
     // CA model the CertificateAuthority operates with.
-    let now = chrono::Utc::now();
+    let now = ostrich_common::time::UtcDateTime::now();
     let ca_certificate = Certificate {
         id: ca_cert_row.id,
         ca_id: ca_cert_row.id,

@@ -3,7 +3,7 @@
 //! NIST 800-53: AU-3 - Content of audit records
 //! NIST 800-53: AU-9 - Protection of audit information
 
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -71,7 +71,7 @@ pub struct AuditEvent {
     /// Timestamp of the event
     ///
     /// NIST 800-53: AU-3 - Date and time of event
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: UtcDateTime,
 
     /// Signature over `event_hash` (AU-10 non-repudiation). NULL when the
     /// sink was not configured with a signing key.
@@ -103,7 +103,7 @@ impl AuditEvent {
             session_id: None,
             previous_hash: None,
             event_hash: Vec::new(), // Will be computed by ostrich-audit
-            timestamp: Utc::now(),
+            timestamp: UtcDateTime::now(),
             signature: None,
             signing_key_id: None,
         }

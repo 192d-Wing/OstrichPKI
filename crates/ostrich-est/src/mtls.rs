@@ -34,7 +34,7 @@
 //! - **SI-10**: Information input validation
 
 use crate::{Error, Result};
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use ostrich_db::DatabasePool;
 use x509_parser::prelude::*;
 
@@ -55,9 +55,9 @@ pub struct MtlsClientCert {
     /// Issuer distinguished name
     pub issuer_dn: String,
     /// Certificate validity period start
-    pub not_before: DateTime<Utc>,
+    pub not_before: UtcDateTime,
     /// Certificate validity period end
-    pub not_after: DateTime<Utc>,
+    pub not_after: UtcDateTime,
     /// Client identifier (SHA-256 of certificate DER)
     pub client_id: String,
 }
@@ -76,13 +76,13 @@ impl MtlsClientCert {
             .map_err(|e| Error::InvalidCsr(format!("Invalid client certificate: {}", e)))?;
 
         // Validate certificate is not expired
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let not_before = cert.validity().not_before.to_datetime().unix_timestamp();
         let not_after = cert.validity().not_after.to_datetime().unix_timestamp();
 
-        let not_before_dt = DateTime::from_timestamp(not_before, 0)
+        let not_before_dt = UtcDateTime::from_timestamp(not_before, 0)
             .ok_or_else(|| Error::InvalidCsr("Invalid not_before timestamp".to_string()))?;
-        let not_after_dt = DateTime::from_timestamp(not_after, 0)
+        let not_after_dt = UtcDateTime::from_timestamp(not_after, 0)
             .ok_or_else(|| Error::InvalidCsr("Invalid not_after timestamp".to_string()))?;
 
         if now < not_before_dt || now > not_after_dt {

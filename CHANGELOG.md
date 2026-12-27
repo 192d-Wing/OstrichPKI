@@ -7,7 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+> **Before upgrading**
+>
+> - web-ui and npe-portal now refuse to start unless
+>   `0 < inactivityTimeoutSecs <= absoluteTimeoutSecs <= 604800` (7 days). The defaults are fine.
+> - Dates past year 9999 can no longer be read from the database. Check that this returns no rows:
+>   `SELECT order_id FROM acme_orders WHERE not_before >= TIMESTAMPTZ '10000-01-01 00:00:00+00' OR not_after >= TIMESTAMPTZ '10000-01-01 00:00:00+00';`
+
 ### Security
+
+#### Advisory remediation: 2026-12 (RustSec, GitHub)
+
+Clears every advisory that failed the dependency gate and the Web UI audit on `main` @ 08ec083, and
+the build-tool advisories the Web UI gate does not check. No new advisory exception.
+
+##### workspace (Cargo.lock)
+
+- **lettre** 0.11.23 -> 0.11.26: 11 advisories (RUSTSEC-2026-0560 to -0565, -0665 to -0669). In
+  notify-server's default STARTTLS mode, an attacker on the network path could forge SMTP replies
+  (-0560), crash the client (-0562) or exhaust its memory (-0565).
+- **serde_json** 1.0.154 -> 1.0.157 (RUSTSEC-2026-0649, -0650, -0659), **cookie** 0.18.2 -> 0.18.4
+  (-0594), **url** 2.5.8 -> 2.5.9 (-0592), **pulldown-cmark** 0.13.5 -> 0.13.6 (-0433, build-time
+  only), **quinn-udp** 0.5.14 -> 0.5.16 (-0538), **rustix** 1.1.3 -> 1.1.7 (-0486).
+- **sqlx** 0.9.0 -> 0.9.1, which allows **libsqlite3-sys** 0.40.0 (RUSTSEC-2026-0459; in the
+  lockfile only, never compiled).
+- **curve25519-dalek** and **ed25519-dalek** removed (RUSTSEC-2026-0620). `async-nats` no longer
+  enables its unused `nkeys` feature; all other default features are kept.
+- **chrono** removed (RUSTSEC-2026-0543, unmaintained): see "Dates and times use jiff" below.
+- **NIST 800-53**: SI-2, RA-5, SA-22, SR-3, CM-7
+
+##### ostrich-web-ui
+
+- **react-router** 7.18.4 -> 7.18.5 (GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj, both high).
+- Build and lint tools (not shipped): **vite** 8.1.6 -> 8.1.7 (critical), **cross-spawn** 7.0.6 ->
+  7.1.2 (one critical, two high), **typescript-eslint** 8.62.0 -> 8.77.0 for **minimatch** 11
+  (two moderate), and **semver** 7.8.6 (moderate). A full `pnpm audit` now reports nothing.
+- Removed the unused `oauth2` dependency (POAM-2026-10-23-23).
+
+#### Session timeouts are checked at startup
+
+##### ostrich-web-ui, ostrich-npe-portal
+
+- **Behaviour change.** Any value used to be accepted, so a very large one silently disabled the
+  inactivity lock. Both services now refuse to start outside the range given above.
+- **NIST 800-53**: AC-11, AC-12, CM-6. **NIAP PP-CA**: FTA_SSL.1, FTA_SSL.3
 
 #### RUSTSEC-2026-0414: pulldown-cmark 0.13.0 -> 0.13.5
 
@@ -474,6 +517,21 @@ the new jobs or live tests has run yet; see "Known limitations" below.
 
 ### Changed
 
+#### Dates and times use jiff instead of chrono
+
+##### ostrich-common
+
+- New `ostrich_common::time` module with `UtcDateTime`, `Duration` and `TimeOfDay`, used by every
+  crate in place of chrono's types. **Breaking** for Rust callers of the public APIs that took or
+  returned `chrono::DateTime<Utc>`.
+- Stored, signed and transmitted bytes do not change: audit hash-chain input, REST, ACME and NATS
+  JSON, certificate, CRL and OCSP dates, and database columns. Contract tests with fixed expected
+  values were run on the old chrono code as well as the new code. Old and new services can read
+  each other's NATS messages.
+- `99991231235959Z` (RFC 5280 §4.1.2.5, no well-defined expiry) is still held exactly.
+- Differences: dates past year 9999 are errors, and a leap second (`:60`) reads as the next second.
+- **NIST 800-53**: SA-22, AU-8, AU-9, AU-10. **NIAP PP-CA**: FPT_STM.1
+
 #### One Cargo.lock for the workspace and the fuzz harness
 
 Build, CI and container-build configuration only. The shipped binaries' package and feature
@@ -709,6 +767,14 @@ images still carry no Node.
 - **NIST 800-53**: SI-11. RFC 8555 §6.7
 
 ### Fixed
+
+#### One unreadable schedule stopped every expiry notice
+
+##### ostrich-notify-server
+
+- The scheduler loaded all schedules at once and exited if any row could not be decoded. It now
+  logs the certificate name, skips that row and carries on.
+- **NIST 800-53**: SI-10, SI-11, SC-5
 
 #### Four fuzz targets did not compile
 

@@ -5,7 +5,7 @@
 //! - NIAP PP-CA: FDP_CER_EXT.3 - Certificate request approval
 //! - NIST 800-53: AU-2 - Auditable events (approval decisions)
 
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -22,10 +22,10 @@ pub struct ApprovalRequestRecord {
     pub requestor_roles: Vec<String>,
     pub status: String,
     pub request_details: serde_json::Value,
-    pub created_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
-    pub approved_at: Option<DateTime<Utc>>,
-    pub completed_at: Option<DateTime<Utc>>,
+    pub created_at: UtcDateTime,
+    pub expires_at: UtcDateTime,
+    pub approved_at: Option<UtcDateTime>,
+    pub completed_at: Option<UtcDateTime>,
     pub metadata: Option<serde_json::Value>,
 }
 
@@ -40,6 +40,6 @@ pub struct ApprovalDecisionRecord {
     pub decision: String,
     pub reason: Option<String>,
     pub justification: Option<String>,
-    pub decided_at: DateTime<Utc>,
+    pub decided_at: UtcDateTime,
     pub metadata: Option<serde_json::Value>,
 }

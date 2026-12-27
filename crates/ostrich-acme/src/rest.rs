@@ -60,8 +60,8 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use chrono::Utc;
 use ostrich_audit::AuditSink;
+use ostrich_common::time::{Duration, UtcDateTime};
 use ostrich_common::util::encoding::decode_base64url;
 use ostrich_crypto::CryptoProvider;
 use ostrich_db::DatabasePool;
@@ -515,7 +515,7 @@ async fn get_directory(State(state): State<AcmeState>) -> Response {
 async fn get_new_nonce(State(state): State<AcmeState>, method: Method) -> Response {
     // Generate cryptographically secure nonce
     let nonce = Uuid::new_v4().to_string();
-    let expires_at = Utc::now() + chrono::Duration::minutes(5);
+    let expires_at = UtcDateTime::now() + Duration::minutes(5);
 
     // Store nonce in database
     let repo = ostrich_db::repository::AcmeRepository::new(state.db_pool.clone());
@@ -725,7 +725,7 @@ async fn new_order(State(state): State<AcmeState>, body: Bytes) -> Result<Respon
 
     // Create order
     let order_id_str = format!("order-{}", Uuid::new_v4());
-    let expires = Utc::now() + chrono::Duration::days(7);
+    let expires = UtcDateTime::now() + Duration::days(7);
     let identifiers_json = serde_json::to_value(&request.identifiers)
         .map_err(|e| Error::ServerInternal(format!("Failed to serialize identifiers: {}", e)))?;
 
@@ -735,6 +735,8 @@ async fn new_order(State(state): State<AcmeState>, body: Bytes) -> Result<Respon
             account_id,
             "pending",
             identifiers_json,
+            // POAM: POAM-2026-10-23-62 - RFC 8555 §7.4: requested validity is
+            // stored and echoed but not honoured, and a malformed date is dropped.
             request.not_before.and_then(|s| s.parse().ok()),
             request.not_after.and_then(|s| s.parse().ok()),
             expires,
@@ -746,7 +748,7 @@ async fn new_order(State(state): State<AcmeState>, body: Bytes) -> Result<Respon
     let mut authorization_urls = Vec::new();
     for identifier in &authz_identifiers {
         let authz_id = format!("authz-{}", Uuid::new_v4());
-        let authz_expires = Utc::now() + chrono::Duration::days(7);
+        let authz_expires = UtcDateTime::now() + Duration::days(7);
 
         let db_authz = repo
             .create_authorization(
@@ -1317,7 +1319,7 @@ async fn validate_challenge_inner(
     repo.update_challenge_status(
         &challenge.challenge_id,
         "valid",
-        Some(chrono::Utc::now()),
+        Some(UtcDateTime::now()),
         None,
     )
     .await?;
@@ -1479,7 +1481,7 @@ fn check_order_finalizable(
     order_identifiers: &[Identifier],
     authzs: &[ostrich_db::models::AcmeAuthorization],
     challenges: &[ostrich_db::models::AcmeChallenge],
-    now: chrono::DateTime<Utc>,
+    now: UtcDateTime,
 ) -> Result<()> {
     if order.status != "ready" || order.expires <= now {
         return Err(Error::OrderNotReady);
@@ -1618,7 +1620,7 @@ async fn finalize_order(
         &order_identifiers,
         &db_authzs,
         &ip_challenges,
-        Utc::now(),
+        UtcDateTime::now(),
     )
     .and_then(|()| {
         validate_csr_identifiers(&order_identifiers, &parsed_csr.subject_alternative_names)
@@ -1733,7 +1735,7 @@ async fn get_certificate(
 /// Generate a new nonce and store in database
 async fn generate_nonce(state: &AcmeState) -> String {
     let nonce = Uuid::new_v4().to_string();
-    let expires_at = Utc::now() + chrono::Duration::minutes(5);
+    let expires_at = UtcDateTime::now() + Duration::minutes(5);
 
     let repo = ostrich_db::repository::AcmeRepository::new(state.db_pool.clone());
     if let Err(e) = repo.create_nonce(&nonce, expires_at).await {
@@ -1985,7 +1987,7 @@ mod tests {
     }
 
     fn db_authz(value: &str, wildcard: bool) -> ostrich_db::models::AcmeAuthorization {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         ostrich_db::models::AcmeAuthorization {
             id: Uuid::new_v4(),
             authorization_id: "authz-test".to_string(),
@@ -2159,8 +2161,8 @@ mod tests {
         }
     }
 
-    fn db_order(status: &str, expires: chrono::DateTime<Utc>) -> ostrich_db::models::AcmeOrder {
-        let now = Utc::now();
+    fn db_order(status: &str, expires: UtcDateTime) -> ostrich_db::models::AcmeOrder {
+        let now = UtcDateTime::now();
         ostrich_db::models::AcmeOrder {
             id: Uuid::new_v4(),
             order_id: "order-test".to_string(),
@@ -2182,7 +2184,7 @@ mod tests {
         t: &str,
         v: &str,
         wildcard: bool,
-        expires: chrono::DateTime<Utc>,
+        expires: UtcDateTime,
     ) -> ostrich_db::models::AcmeAuthorization {
         let mut a = db_authz(v, wildcard);
         a.identifier_type = t.to_string();
@@ -2208,7 +2210,7 @@ mod tests {
         challenge_type: &str,
         status: &str,
     ) -> ostrich_db::models::AcmeChallenge {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         ostrich_db::models::AcmeChallenge {
             id: Uuid::new_v4(),
             challenge_id: "chall-test".to_string(),
@@ -2229,7 +2231,7 @@ mod tests {
         order: &ostrich_db::models::AcmeOrder,
         ids: &[Identifier],
         authzs: &[ostrich_db::models::AcmeAuthorization],
-        now: chrono::DateTime<Utc>,
+        now: UtcDateTime,
     ) -> Result<()> {
         check_order_finalizable(order, ids, authzs, &http01_valid(authzs), now)
     }
@@ -2238,8 +2240,8 @@ mod tests {
     /// are bound one-to-one to valid, unexpired authorizations.
     #[test]
     fn check_order_finalizable_happy_path() {
-        let now = Utc::now();
-        let later = now + chrono::Duration::days(1);
+        let now = UtcDateTime::now();
+        let later = now + Duration::days(1);
         let order = db_order("ready", later);
         let ids = [
             ident("dns", "Example.com"),
@@ -2256,8 +2258,8 @@ mod tests {
 
     #[test]
     fn check_order_finalizable_order_state() {
-        let now = Utc::now();
-        let later = now + chrono::Duration::days(1);
+        let now = UtcDateTime::now();
+        let later = now + Duration::days(1);
         let ids = [ident("dns", "example.com")];
         let authzs = [valid_authz("dns", "example.com", false, later)];
         for status in ["pending", "processing", "valid", "invalid", "READY"] {
@@ -2265,7 +2267,7 @@ mod tests {
             assert!(matches!(e, Error::OrderNotReady), "{status}: {e:?}");
         }
         // Expired (or expiring now) order.
-        for exp in [now, now - chrono::Duration::seconds(1)] {
+        for exp in [now, now - Duration::seconds(1)] {
             let e = finalizable(&db_order("ready", exp), &ids, &authzs, now)
                 .expect_err("expired order");
             assert!(matches!(e, Error::OrderNotReady), "{e:?}");
@@ -2274,8 +2276,8 @@ mod tests {
 
     #[test]
     fn check_order_finalizable_authz_state() {
-        let now = Utc::now();
-        let later = now + chrono::Duration::days(1);
+        let now = UtcDateTime::now();
+        let later = now + Duration::days(1);
         let order = db_order("ready", later);
         let ids = [ident("dns", "example.com")];
         for status in ["pending", "invalid", "deactivated", "expired", "revoked"] {
@@ -2293,8 +2295,8 @@ mod tests {
     /// wrong-value and wrong-wildcard rows are all `unauthorized`.
     #[test]
     fn check_order_finalizable_identifier_binding() {
-        let now = Utc::now();
-        let later = now + chrono::Duration::days(1);
+        let now = UtcDateTime::now();
+        let later = now + Duration::days(1);
         let order = db_order("ready", later);
         let a = |t: &str, v: &str, w: bool| valid_authz(t, v, w, later);
         let ids = [ident("dns", "example.com"), ident("dns", "*.example.com")];
@@ -2483,8 +2485,8 @@ mod tests {
     /// http-01 or tls-alpn-01), and vice versa; case is not significant.
     #[test]
     fn qa_finalizable_wildcard_flag_binding() {
-        let now = Utc::now();
-        let later = now + chrono::Duration::days(1);
+        let now = UtcDateTime::now();
+        let later = now + Duration::days(1);
         let order = db_order("ready", later);
         let a = |t: &str, v: &str, w: bool| valid_authz(t, v, w, later);
 
@@ -2553,8 +2555,8 @@ mod tests {
     /// whatever its position, and the problem types are the RFC 8555 URNs.
     #[test]
     fn qa_finalizable_fails_closed_on_any_bad_row() {
-        let now = Utc::now();
-        let later = now + chrono::Duration::days(1);
+        let now = UtcDateTime::now();
+        let later = now + Duration::days(1);
         let order = db_order("ready", later);
         let ids = [
             ident("dns", "a.example.com"),
@@ -2577,7 +2579,7 @@ mod tests {
             assert_eq!(e.error_type(), "urn:ietf:params:acme:error:orderNotReady");
 
             let mut expired = good();
-            expired[i].expires = now - chrono::Duration::seconds(1);
+            expired[i].expires = now - Duration::seconds(1);
             let e = finalizable(&order, &ids, &expired, now).expect_err("expired");
             assert!(matches!(e, Error::OrderNotReady), "row {i}: {e:?}");
 
@@ -2589,7 +2591,7 @@ mod tests {
         // An authorization valid one second past `now` is still usable.
         let mut edge = good();
         for r in &mut edge {
-            r.expires = now + chrono::Duration::seconds(1);
+            r.expires = now + Duration::seconds(1);
         }
         assert!(finalizable(&order, &ids, &edge, now).is_ok());
         // A not-ready order is `orderNotReady` even when the rows also
@@ -2703,7 +2705,7 @@ mod tests {
     /// error) arm is a Failure that records no values.
     #[test]
     fn qa_new_order_audit_au3_fields_and_defensive_arm() {
-        let before = Utc::now();
+        let before = UtcDateTime::now();
         let ids = [
             ident("dns", "*.a.example"),
             ident("dns", "*.b.example"),
@@ -2711,7 +2713,7 @@ mod tests {
             ident("ip", "192.0.2.1"),
         ];
         let ev = new_order_audit_event("acct-au3", Some("order-xyz"), &ids, None);
-        assert!(ev.timestamp >= before && ev.timestamp <= Utc::now());
+        assert!(ev.timestamp >= before && ev.timestamp <= UtcDateTime::now());
         assert_eq!(ev.event_type, ostrich_audit::EventType::AcmeProtocol);
         let d = ev.details.as_ref().expect("details");
         assert_eq!(d["wildcard_count"], 2);
@@ -2913,7 +2915,7 @@ mod tests {
         let rendered = serde_json::to_string(&ev).expect("serialize");
         assert!(!rendered.contains(marker), "{rendered}");
 
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let e = finalizable(&db_order("pending", now), &ids, &[], now).expect_err("pending");
         let ev = finalize_refusal_audit_event("acct-9", "order-xyz", &e);
         assert_eq!(
@@ -2953,8 +2955,8 @@ mod tests {
     /// `orderNotReady` in either order.
     #[test]
     fn check_order_finalizable_error_type_independent_of_row_order() {
-        let now = Utc::now();
-        let later = now + chrono::Duration::days(1);
+        let now = UtcDateTime::now();
+        let later = now + Duration::days(1);
         let order = db_order("ready", later);
         let ids = [ident("dns", "a.example.com"), ident("dns", "b.example.com")];
         let mut pending = valid_authz("dns", "a.example.com", false, later);
@@ -2981,8 +2983,8 @@ mod tests {
     /// http-01 challenge row of that authorization.
     #[test]
     fn check_order_finalizable_ip_requires_http01() {
-        let now = Utc::now();
-        let later = now + chrono::Duration::days(1);
+        let now = UtcDateTime::now();
+        let later = now + Duration::days(1);
         let order = db_order("ready", later);
         let ids = [ident("dns", "example.com"), ident("ip", "2001:db8::1")];
         let dns = valid_authz("dns", "example.com", false, later);

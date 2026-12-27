@@ -35,7 +35,7 @@
 //!       └───────────┘
 //! ```
 
-use chrono::{DateTime, Duration, Utc};
+use ostrich_common::time::{Duration, UtcDateTime};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -76,10 +76,10 @@ pub struct ApprovalRequest {
     pub request_details: serde_json::Value,
 
     /// Timestamps
-    pub created_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
-    pub approved_at: Option<DateTime<Utc>>,
-    pub completed_at: Option<DateTime<Utc>>,
+    pub created_at: UtcDateTime,
+    pub expires_at: UtcDateTime,
+    pub approved_at: Option<UtcDateTime>,
+    pub completed_at: Option<UtcDateTime>,
 
     /// Approval decisions made on this request
     pub decisions: Vec<ApprovalDecision>,
@@ -200,7 +200,7 @@ pub struct ApprovalDecision {
     pub justification: Option<String>,
 
     /// Timestamp of decision
-    pub decided_at: DateTime<Utc>,
+    pub decided_at: UtcDateTime,
 
     /// Additional metadata
     pub metadata: Option<serde_json::Value>,
@@ -278,7 +278,7 @@ impl ApprovalRequest {
         request_details: serde_json::Value,
         config: &ApprovalConfig,
     ) -> Self {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let expires_at = now + config.expiration_duration;
 
         Self {
@@ -312,7 +312,7 @@ impl ApprovalRequest {
 
     /// Check if request has expired
     pub fn is_expired(&self) -> bool {
-        Utc::now() > self.expires_at
+        UtcDateTime::now() > self.expires_at
     }
 
     /// Check if user can approve this request (FDP_SEPP.1)
@@ -424,7 +424,7 @@ impl ApprovalRequest {
             decision,
             reason,
             justification,
-            decided_at: Utc::now(),
+            decided_at: UtcDateTime::now(),
             metadata: None,
         };
 
@@ -434,7 +434,7 @@ impl ApprovalRequest {
         match decision {
             Decision::Approved => {
                 self.status = ApprovalStatus::Approved;
-                self.approved_at = Some(Utc::now());
+                self.approved_at = Some(UtcDateTime::now());
             }
             Decision::Rejected => {
                 self.status = ApprovalStatus::Rejected;
@@ -461,7 +461,7 @@ impl ApprovalRequest {
 
         self.certificate_id = Some(certificate_id);
         self.status = ApprovalStatus::Completed;
-        self.completed_at = Some(Utc::now());
+        self.completed_at = Some(UtcDateTime::now());
 
         Ok(())
     }
@@ -572,7 +572,7 @@ impl ApprovalEngine {
             decision: Decision::Approved,
             reason: Some("Approved".to_string()),
             justification: Some(justification),
-            decided_at: Utc::now(),
+            decided_at: UtcDateTime::now(),
             metadata: None,
         };
 
@@ -616,7 +616,7 @@ impl ApprovalEngine {
             decision: Decision::Rejected,
             reason: Some(reason),
             justification: Some(justification),
-            decided_at: Utc::now(),
+            decided_at: UtcDateTime::now(),
             metadata: None,
         };
 

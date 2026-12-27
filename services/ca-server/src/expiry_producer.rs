@@ -13,7 +13,7 @@
 use std::time::Duration;
 
 use anyhow::Result;
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use ostrich_notify_contract::{NotifyMessage, SUBJECT_NOTIFY};
 use sqlx::{PgPool, Row};
 
@@ -43,6 +43,8 @@ pub async fn run(pool: PgPool, cfg: ProducerConfig) {
             .add_root_certificates(ca.clone())
             .require_tls(true);
     }
+    // POAM: POAM-2026-10-23-63 - without nats_ca_file nothing here requires TLS, so
+    // these credentials can be sent in cleartext (SC-8, IA-5).
     if let (Some(user), Some(pass)) = (&cfg.nats_user, &cfg.nats_password) {
         nats_opts = nats_opts.user_and_password(user.clone(), pass.clone());
     }
@@ -97,8 +99,8 @@ async fn scan_and_publish(
     let mut active = 0;
     for r in &rows {
         let subject: String = r.get("subject_dn");
-        let not_before: DateTime<Utc> = r.get("not_before");
-        let not_after: DateTime<Utc> = r.get("not_after");
+        let not_before: UtcDateTime = r.get("not_before");
+        let not_after: UtcDateTime = r.get("not_after");
         let details: Option<serde_json::Value> = r.try_get("request_details").ok();
         let emails = extract_emails(details.as_ref());
         if emails.is_empty() {
@@ -106,7 +108,7 @@ async fn scan_and_publish(
         }
         let body = format!(
             "The certificate '{subject}' expires on {}. Please renew it before then.",
-            not_after.format("%Y-%m-%d")
+            not_after.to_date_string()
         );
         let msg = NotifyMessage {
             certificate: subject,
@@ -140,8 +142,8 @@ async fn scan_and_publish(
 
     for r in &revoked {
         let subject: String = r.get("subject_dn");
-        let not_before: DateTime<Utc> = r.get("not_before");
-        let not_after: DateTime<Utc> = r.get("not_after");
+        let not_before: UtcDateTime = r.get("not_before");
+        let not_after: UtcDateTime = r.get("not_after");
         let msg = NotifyMessage {
             certificate: subject,
             valid_from: not_before,
@@ -201,5 +203,19 @@ mod tests {
         assert_eq!(extract_emails(Some(&d)), vec!["a@x.mil", "b@x.mil"]);
         assert!(extract_emails(None).is_empty());
         assert!(extract_emails(Some(&serde_json::json!({"pm_email": ""}))).is_empty());
+    }
+
+    /// Literals recorded before the RUSTSEC-2026-0543 library change:
+    /// fix the code, never the literal.
+    /// NIST 800-53: AU-8, SA-11 (e-mail text)
+    #[test]
+    fn expiry_date_text() {
+        for (not_after, text) in [
+            ("2026-06-05T23:59:59.999Z", "2026-06-05"),
+            ("9999-12-31T23:59:59Z", "9999-12-31"),
+        ] {
+            let not_after: UtcDateTime = not_after.parse().unwrap();
+            assert_eq!(not_after.to_date_string(), text);
+        }
     }
 }
