@@ -12,6 +12,7 @@
 //! - NIAP PP-CA: FPT_STM.1, FAU_STG.4
 //! - RFC 5280 §4.1.2.5 (9999-12-31T23:59:59Z survives storage)
 
+use crate::timestamp_contract_tests::table;
 use sqlx::Connection;
 use sqlx::postgres::{PgConnectOptions, PgConnection, PgSslMode};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -125,70 +126,28 @@ fn ts(s: &str) -> Timestamp {
     s.parse().expect(s)
 }
 
-/// (value bound, big-endian microseconds since 2000-01-01, value read back)
-const VECTORS: &[(&str, &str, &str)] = &[
-    (
-        "2000-01-01T00:00:00Z",
-        "0000000000000000",
-        "2000-01-01T00:00:00+00:00",
-    ),
-    (
-        "2026-12-27T01:02:03Z",
-        "00030691dfafd8c0",
-        "2026-12-27T01:02:03+00:00",
-    ),
-    (
-        "2026-12-27T01:02:03.123456Z",
-        "00030691dfb1bb00",
-        "2026-12-27T01:02:03.123456+00:00",
-    ),
-    (
-        "2026-12-27T01:02:03.120Z",
-        "00030691dfb1ad80",
-        "2026-12-27T01:02:03.120+00:00",
-    ),
-    // Sub-microsecond digits truncate toward 2000-01-01.
-    (
-        "2026-12-27T01:02:03.123456999Z",
-        "00030691dfb1bb00",
-        "2026-12-27T01:02:03.123456+00:00",
-    ),
-    (
-        "1999-12-31T23:59:59.999999001Z",
-        "0000000000000000",
-        "2000-01-01T00:00:00+00:00",
-    ),
-    (
-        "1999-12-31T23:59:59.999998999Z",
-        "ffffffffffffffff",
-        "1999-12-31T23:59:59.999999+00:00",
-    ),
-    (
-        "1969-12-31T23:59:59Z",
-        "fffca2fec4b8ddc0",
-        "1969-12-31T23:59:59+00:00",
-    ),
-    (
-        "0001-01-01T00:00:00Z",
-        "ff1fe2ffc59c6000",
-        "0001-01-01T00:00:00+00:00",
-    ),
-    (
-        "9999-12-31T23:59:59Z",
-        "0380e70b912c3dc0",
-        "9999-12-31T23:59:59+00:00",
-    ),
-    (
-        "9999-12-31T23:59:59.999999Z",
-        "0380e70b913b7fff",
-        "9999-12-31T23:59:59.999999+00:00",
-    ),
-];
+/// value bound | big-endian microseconds since 2000-01-01 | value read back
+const VECTORS: &str = "
+    2000-01-01T00:00:00Z           | 0000000000000000 | 2000-01-01T00:00:00+00:00
+    2026-12-27T01:02:03Z           | 00030691dfafd8c0 | 2026-12-27T01:02:03+00:00
+    2026-12-27T01:02:03.123456Z    | 00030691dfb1bb00 | 2026-12-27T01:02:03.123456+00:00
+    2026-12-27T01:02:03.120Z       | 00030691dfb1ad80 | 2026-12-27T01:02:03.120+00:00
+    # Sub-microsecond digits truncate toward 2000-01-01.
+    2026-12-27T01:02:03.123456999Z | 00030691dfb1bb00 | 2026-12-27T01:02:03.123456+00:00
+    1999-12-31T23:59:59.999999001Z | 0000000000000000 | 2000-01-01T00:00:00+00:00
+    1999-12-31T23:59:59.999998999Z | ffffffffffffffff | 1999-12-31T23:59:59.999999+00:00
+    1969-12-31T23:59:59Z           | fffca2fec4b8ddc0 | 1969-12-31T23:59:59+00:00
+    0001-01-01T00:00:00Z           | ff1fe2ffc59c6000 | 0001-01-01T00:00:00+00:00
+    9999-12-31T23:59:59Z           | 0380e70b912c3dc0 | 9999-12-31T23:59:59+00:00
+    9999-12-31T23:59:59.999999Z    | 0380e70b913b7fff | 9999-12-31T23:59:59.999999+00:00
+";
 
 #[tokio::test]
 async fn timestamptz_wire_bytes_and_round_trip() {
     let (mut conn, mut seen) = connect().await;
-    for (input, micros, read_back) in VECTORS {
+    let rows = table::<3>(VECTORS);
+    assert_eq!(rows.len(), 11);
+    for [input, micros, read_back] in rows {
         let got: Timestamp = sqlx::query_scalar("SELECT $1")
             .bind(ts(input))
             .fetch_one(&mut conn)
@@ -196,8 +155,8 @@ async fn timestamptz_wire_bytes_and_round_trip() {
             .unwrap();
         let (oid, bytes) = seen.recv().await.unwrap();
         assert_eq!(oid, TIMESTAMPTZ);
-        assert_eq!(hex::encode(bytes.unwrap()), *micros, "{input}");
-        assert_eq!(got.to_rfc3339(), *read_back, "{input}");
+        assert_eq!(hex::encode(bytes.unwrap()), micros, "{input}");
+        assert_eq!(got.to_rfc3339(), read_back, "{input}");
     }
 }
 
