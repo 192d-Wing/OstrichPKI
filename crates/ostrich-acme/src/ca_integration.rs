@@ -52,6 +52,24 @@ fn check_against_profile(
         .map_err(|e| Error::Malformed(e.to_string()))
 }
 
+/// Ask the CA for one certificate. Issuance is not idempotent, so a request
+/// the CA may have received is never sent again.
+///
+/// NIST 800-53: SC-17, SI-17; NIAP PP-CA: FDP_CER_EXT.1
+async fn issue_once(
+    ca: &CaGrpcClient,
+    request: IssueCertificateRequest,
+) -> ostrich_common::Result<IssueCertificateResponse> {
+    let channel = ca.channel();
+    ca.with_connect_retry(|| {
+        let mut client = CertificateAuthorityServiceClient::new(channel.clone());
+        let request = request.clone();
+        async move { client.issue_certificate(request).await }
+    })
+    .await
+    .map(tonic::Response::into_inner)
+}
+
 /// CA client for ACME service
 ///
 /// COMPLIANCE MAPPING:
@@ -187,19 +205,9 @@ impl AcmeCaClient {
             not_after: requested.not_after.map(|t| t.timestamp()),
         };
 
-        // Call CA service with retry logic
-        let channel = self.grpc_client.channel();
-        let response = self
-            .grpc_client
-            .with_retry(|| {
-                let mut client = CertificateAuthorityServiceClient::new(channel.clone());
-                let req = request.clone();
-                async move { client.issue_certificate(tonic::Request::new(req)).await }
-            })
+        let issued = issue_once(&self.grpc_client, request)
             .await
             .map_err(|e| Error::ServerInternal(format!("CA service call failed: {}", e)))?;
-
-        let issued = response.into_inner();
 
         // Parse certificate ID
         let certificate_id = Uuid::parse_str(&issued.certificate_id)
@@ -372,6 +380,116 @@ impl AcmeCaClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    /// What the stand-in CA does with a request it has received.
+    #[derive(Clone, Copy)]
+    enum Answer {
+        Never,
+        Unavailable,
+    }
+
+    /// A CA on `addr` that counts requests. Dropping the runtime stops it and
+    /// closes its connections.
+    fn serve(
+        addr: std::net::SocketAddr,
+        answer: Answer,
+    ) -> (
+        tokio::runtime::Runtime,
+        std::net::SocketAddr,
+        Arc<AtomicUsize>,
+    ) {
+        let listener = std::net::TcpListener::bind(addr).expect("bind");
+        listener.set_nonblocking(true).expect("nonblocking");
+        let addr = listener.local_addr().expect("addr");
+        let count = Arc::new(AtomicUsize::new(0));
+        let seen = count.clone();
+        let app = axum::Router::new().fallback(move || {
+            seen.fetch_add(1, Ordering::SeqCst);
+            async move {
+                if matches!(answer, Answer::Never) {
+                    std::future::pending::<()>().await;
+                }
+                [("content-type", "application/grpc"), ("grpc-status", "14")]
+            }
+        });
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("runtime");
+        runtime.spawn(async move {
+            let listener = tokio::net::TcpListener::from_std(listener).expect("listener");
+            axum::serve(listener, app).await.expect("serve");
+        });
+        (runtime, addr, count)
+    }
+
+    async fn client(addr: std::net::SocketAddr) -> CaGrpcClient {
+        CaGrpcClient::new(GrpcClientConfig {
+            endpoint: format!("http://{addr}"),
+            allow_plaintext: true,
+            request_timeout_ms: 300,
+            retry_initial_backoff_ms: 300,
+            ..Default::default()
+        })
+        .await
+        .expect("connect")
+    }
+
+    /// SC-17 (POAM-2026-10-23-65): once the CA has the request, no error
+    /// makes ACME send it again.
+    #[tokio::test]
+    async fn issuance_is_not_repeated_after_the_ca_has_the_request() {
+        for answer in [Answer::Never, Answer::Unavailable] {
+            let (ca, addr, count) = serve(([127, 0, 0, 1], 0).into(), answer);
+            let e = issue_once(&client(addr).await, Default::default())
+                .await
+                .expect_err("no certificate");
+            assert_eq!(count.load(Ordering::SeqCst), 1, "{e}");
+            ca.shutdown_background();
+        }
+    }
+
+    /// SC-17 (POAM-2026-10-23-65): nor does losing the connection, even when
+    /// the CA is back in time for another attempt.
+    #[tokio::test]
+    async fn issuance_is_not_repeated_after_the_connection_breaks() {
+        let (ca, addr, count) = serve(([127, 0, 0, 1], 0).into(), Answer::Never);
+        let client = client(addr).await;
+        let call = tokio::spawn(async move { issue_once(&client, Default::default()).await });
+        while count.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        tokio::task::spawn_blocking(move || ca.shutdown_timeout(Duration::from_secs(1)))
+            .await
+            .expect("stop the CA");
+        let (ca, _, count) = serve(addr, Answer::Unavailable);
+        let e = call.await.expect("call").expect_err("no certificate");
+        assert_eq!(count.load(Ordering::SeqCst), 0, "{e}");
+        ca.shutdown_background();
+    }
+
+    /// A CA that restarts does not fail the order: a request that could not
+    /// be sent is retried, and arrives once.
+    #[tokio::test]
+    async fn issuance_waits_for_a_ca_that_cannot_be_reached() {
+        let (ca, addr, _) = serve(([127, 0, 0, 1], 0).into(), Answer::Unavailable);
+        let client = client(addr).await;
+        ca.shutdown_background();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        let restart = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            serve(addr, Answer::Unavailable)
+        });
+        let issued = issue_once(&client, Default::default()).await;
+        let (ca, _, count) = restart.await.expect("restart");
+        assert_eq!(count.load(Ordering::SeqCst), 1, "{issued:?}");
+        ca.shutdown_background();
+    }
 
     fn at(s: &str) -> Option<UtcDateTime> {
         Some(s.parse().expect("test date"))

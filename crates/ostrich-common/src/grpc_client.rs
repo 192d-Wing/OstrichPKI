@@ -414,7 +414,9 @@ impl CaGrpcClient {
         self.channel.clone()
     }
 
-    /// Execute a gRPC request with retry logic and circuit breaker
+    /// Execute an **idempotent** gRPC request with retry logic and circuit
+    /// breaker. A request may reach the server more than once; use
+    /// [`Self::with_connect_retry`] for anything that must not be repeated.
     ///
     /// COMPLIANCE MAPPING:
     /// - NIST 800-53: SI-17 - Fail-secure retry logic
@@ -426,6 +428,29 @@ impl CaGrpcClient {
     /// # Returns
     /// Result of the gRPC call, or error after exhausting retries
     pub async fn with_retry<F, Fut, T>(&self, f: F) -> Result<T>
+    where
+        F: Fn() -> Fut,
+        Fut: std::future::Future<Output = std::result::Result<T, Status>>,
+    {
+        self.retry_if(f, Self::is_retryable_error).await
+    }
+
+    /// Execute a gRPC request that must not be repeated, such as issuing a
+    /// certificate. Only a failure to connect is retried: the request was
+    /// never sent. After any other error the server may have acted on it.
+    ///
+    // COMPLIANCE MAPPING:
+    // - NIST 800-53: SC-17, SI-17 - this client sends a request at most once
+    // - NIAP PP-CA: FDP_CER_EXT.1
+    pub async fn with_connect_retry<F, Fut, T>(&self, f: F) -> Result<T>
+    where
+        F: Fn() -> Fut,
+        Fut: std::future::Future<Output = std::result::Result<T, Status>>,
+    {
+        self.retry_if(f, Self::is_connect_error).await
+    }
+
+    async fn retry_if<F, Fut, T>(&self, f: F, is_retryable: fn(&Status) -> bool) -> Result<T>
     where
         F: Fn() -> Fut,
         Fut: std::future::Future<Output = std::result::Result<T, Status>>,
@@ -447,9 +472,7 @@ impl CaGrpcClient {
                 }
                 Err(status) => {
                     // Check if error is retryable
-                    let is_retryable = Self::is_retryable_error(&status);
-
-                    if !is_retryable || attempt >= self.config.max_retries {
+                    if !is_retryable(&status) || attempt >= self.config.max_retries {
                         // Non-retryable or exhausted retries
                         self.circuit_breaker.record_failure().await;
 
@@ -488,6 +511,19 @@ impl CaGrpcClient {
                 | tonic::Code::ResourceExhausted
                 | tonic::Code::Aborted
         )
+    }
+
+    /// Whether no connection could be made, so that nothing was sent. tonic
+    /// records this locally; a status sent by a server has no source.
+    fn is_connect_error(status: &Status) -> bool {
+        let mut source = std::error::Error::source(status);
+        while let Some(cause) = source {
+            if cause.is::<tonic::ConnectError>() {
+                return true;
+            }
+            source = cause.source();
+        }
+        false
     }
 
     /// Get circuit breaker for testing/monitoring

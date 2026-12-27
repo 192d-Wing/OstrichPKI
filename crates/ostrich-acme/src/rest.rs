@@ -954,7 +954,9 @@ fn new_order_audit_event(
 /// Actor is the account id, target `acme:order:<order_id>`, action
 /// `finalize_order`, outcome Failure; the details are the RFC 8555 §6.7
 /// problem type and, for [`Error::CertificateWithheld`], the certificate to
-/// revoke. The error detail, CSR contents and CSR SAN values are
+/// revoke. `ca_request_id` is set once the order was claimed for issuance: the
+/// CA may have issued although no answer arrived, and its audit records carry
+/// the same `request_id` (none if the request was never sent). The error detail, CSR contents and CSR SAN values are
 /// untrusted or derived from the request and are not recorded.
 ///
 // COMPLIANCE MAPPING:
@@ -967,10 +969,14 @@ fn finalize_refusal_audit_event(
     account_id: &str,
     order_id: &str,
     refusal: &Error,
+    ca_request_id: Option<Uuid>,
 ) -> ostrich_audit::AuditEvent {
     let mut details = serde_json::json!({ "problem_type": refusal.error_type() });
     if let Error::CertificateWithheld(certificate_id) = refusal {
         details["withheld_certificate_id"] = certificate_id.to_string().into();
+    }
+    if let Some(id) = ca_request_id {
+        details["ca_request_id"] = id.to_string().into();
     }
     ostrich_audit::AuditEventBuilder::new(
         ostrich_audit::EventType::AcmeProtocol,
@@ -1623,7 +1629,8 @@ async fn issue_for_order(
     let claimed = repo
         .transition_order_status(order.id, "ready", "processing")
         .await?;
-    let failure = if claimed.is_none() {
+    let ca_request_id = claimed.map(|claimed| claimed.id);
+    let failure = if ca_request_id.is_none() {
         Error::OrderNotReady
     } else {
         let requested = RequestedValidity {
@@ -1644,7 +1651,8 @@ async fn issue_for_order(
         }
         e
     };
-    let mut event = finalize_refusal_audit_event(&account_id, &order.order_id, &failure);
+    let mut event =
+        finalize_refusal_audit_event(&account_id, &order.order_id, &failure, ca_request_id);
     record_audit(state.audit_sink.as_ref(), &mut event).await;
     Err(failure)
 }
@@ -1735,8 +1743,12 @@ async fn finalize_order(
         validate_csr_identifiers(&order_identifiers, &parsed_csr.subject_alternative_names)
     });
     if let Err(e) = refusal {
-        let mut event =
-            finalize_refusal_audit_event(&validated.account_id.to_string(), &db_order.order_id, &e);
+        let mut event = finalize_refusal_audit_event(
+            &validated.account_id.to_string(),
+            &db_order.order_id,
+            &e,
+            None,
+        );
         record_audit(state.audit_sink.as_ref(), &mut event).await;
         return Err(e);
     }
@@ -3007,7 +3019,7 @@ mod tests {
         let err = validate_csr_identifiers(&ids, &[format!("DNS:{marker}.example")])
             .expect_err("CSR mismatch");
         assert!(format!("{err:?}").contains(marker), "precondition");
-        let ev = finalize_refusal_audit_event("acct-9", "order-xyz", &err);
+        let ev = finalize_refusal_audit_event("acct-9", "order-xyz", &err, None);
         assert_eq!(ev.event_type, ostrich_audit::EventType::AcmeProtocol);
         assert_eq!(ev.actor, "acct-9");
         assert_eq!(ev.target, "acme:order:order-xyz");
@@ -3022,7 +3034,7 @@ mod tests {
 
         let now = UtcDateTime::now();
         let e = finalizable(&db_order("pending", now), &ids, &[], now).expect_err("pending");
-        let ev = finalize_refusal_audit_event("acct-9", "order-xyz", &e);
+        let ev = finalize_refusal_audit_event("acct-9", "order-xyz", &e, None);
         assert_eq!(
             ev.details.expect("details")["problem_type"],
             "urn:ietf:params:acme:error:orderNotReady"
@@ -3034,7 +3046,8 @@ mod tests {
     async fn finalize_refusal_audit_event_is_recorded() {
         use ostrich_audit::AuditSink as _;
         let sink = ostrich_audit::sink::MemoryAuditSink::new();
-        let mut ev = finalize_refusal_audit_event("acct-10", "order-1", &Error::OrderNotReady);
+        let mut ev =
+            finalize_refusal_audit_event("acct-10", "order-1", &Error::OrderNotReady, None);
         record_audit(&sink, &mut ev).await;
         let events = sink
             .query_events(ostrich_audit::sink::QueryCriteria {
@@ -3212,11 +3225,21 @@ mod tests {
     fn withheld_certificate_is_named_in_the_audit_record() {
         let id = Uuid::new_v4();
         let e = Error::CertificateWithheld(id);
-        let ev = finalize_refusal_audit_event("acct-9", "order-xyz", &e);
+        let ev = finalize_refusal_audit_event("acct-9", "order-xyz", &e, None);
         assert_eq!(
             ev.details.unwrap()["withheld_certificate_id"],
             id.to_string()
         );
         assert_eq!(e.client_detail(), "Internal server error");
+    }
+
+    /// AU-3 (POAM-2026-10-23-65): a failure after the order was claimed names
+    /// the id to look for in the CA's audit records.
+    #[test]
+    fn failed_issuance_names_the_ca_request_in_the_audit_record() {
+        let id = Uuid::new_v4();
+        let e = Error::ServerInternal("no answer".to_string());
+        let ev = finalize_refusal_audit_event("acct-9", "order-xyz", &e, Some(id));
+        assert_eq!(ev.details.unwrap()["ca_request_id"], id.to_string());
     }
 }

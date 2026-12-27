@@ -75,6 +75,19 @@ Closes POAM-2026-10-23-62.
 - **NIST 800-53**: SI-10, SC-17, AU-3, AC-3. **NIAP PP-CA**: FDP_CER_EXT.1, FAU_GEN.1.
   **RFC 8555** §7.1.6, §7.4
 
+#### ACME no longer asks the CA twice for one certificate
+
+acme-server resent a certificate request after an answer such as "unavailable", which can come from
+a proxy after the CA has already issued. That made a second valid certificate nobody knew about. A
+request is now resent only when no connection could be made, so it was never sent. Do not configure a
+proxy between acme-server and the CA to retry requests. Closes POAM-2026-10-23-65.
+
+> **Behaviour change.** If the CA or a proxy answers "unavailable", the order becomes `invalid` and the client places
+> a new one. The CA may still have issued: the failed `finalize_order` audit record has a
+> `ca_request_id`, which matches `request_id` in the CA's audit records.
+
+- **NIST 800-53**: SC-17, SI-17, AU-3. **NIAP PP-CA**: FDP_CER_EXT.1, FAU_GEN.1
+
 #### Session timeouts are checked at startup
 
 ##### ostrich-web-ui, ostrich-npe-portal

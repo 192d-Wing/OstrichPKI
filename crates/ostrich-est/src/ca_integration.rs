@@ -262,9 +262,9 @@ impl EstCaClient {
         // H3 - issue_certificate is a NON-IDEMPOTENT mutation, so it must NOT be
         // blanket-retried: a retry after the CA already committed (e.g. the
         // response was lost to a timeout) would mint a DUPLICATE certificate.
-        // `request_id` (the enrollment id) is supplied so the CA can dedupe, but
-        // we still issue exactly one client-side attempt and surface transient
-        // failures to the caller rather than silently re-driving the mutation.
+        // The CA records `request_id` (the enrollment id) but does not refuse a
+        // repeat, so make exactly one attempt and surface transient failures to
+        // the caller rather than silently re-driving the mutation.
         let channel = self.grpc_client.channel();
         let mut client = CertificateAuthorityServiceClient::new(channel);
         let response = client

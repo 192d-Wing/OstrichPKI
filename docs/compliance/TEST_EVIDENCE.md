@@ -1,9 +1,9 @@
 # OstrichPKI Test Evidence Package
 
-**Document Version:** 2.14
+**Document Version:** 2.15
 **Last Updated:** 2026-12-27
 **NIAP Reference:** ATE_COV.1, ATE_FUN.1, ATE_IND.2
-**Total Tests:** 256 unit tests passing (January 2026 baseline). Latest recorded run: 1090 passed, 0 failed, 1 ignored, 2026-12-27 (§2.20, CI-form unit tests, local). Latest recorded CI live run: 2026-10-26, commit 2eb959a, live DB + SoftHSM 9 / 9, Helm 15 / 15, fuzz 0 crashes (§2.16)
+**Total Tests:** 256 unit tests passing (January 2026 baseline). Latest recorded run: 2026-12-27, see §2.22 (CI-form unit tests, local). Latest recorded CI live run: 2026-12-27, PR #250, live DB + SoftHSM job green (§2.21)
 
 ---
 
@@ -1226,7 +1226,8 @@ global state and run in parallel. It was not changed.
 
 ### 2.21 Test Run 2026-12-27 (ACME requested validity, POAM-62)
 
-**Scope:** branch `claude/acme-requested-validity`, uncommitted, based on `main` @ 7dc9f8c (run record `target/agent-workflow/20261227-poam-62/`).
+**Scope:** branch `claude/acme-requested-validity`, based on `main` @ 7dc9f8c, merged on
+2026-12-27 as [PR #250](https://github.com/192d-Wing/OstrichPKI/pull/250), merge commit c70d401 (run record `target/agent-workflow/20261227-poam-62/`).
 An ACME order's `notBefore` / `notAfter` are issued exactly or refused.
 **Sources:** orchestrator runs; there is no `qa-report.md`. Host: macOS. Rows marked
 "scribe" were re-run by the compliance scribe on the final code. The live tests were
@@ -1239,7 +1240,7 @@ also re-run on the final code (`issue_for_order`, `complete_order` included).
 | Validity rule (scribe) | `cargo test -p ostrich-x509 --lib --locked validity::` | PASS | 7 passed, 0 failed |
 | Live: CA issuance | `issuance_aia_e2e`, Postgres 18, **modified scratch copy** | PASS (not the CI form) | Requested dates in the certificate; a period beyond the profile refused with a Failure audit record |
 | Live: ACME to certificate | `ca_grpc_audit_e2e`, Postgres 18, **modified scratch copy** | PASS (not the CI form) | newOrder, database, mTLS gRPC and signed certificate; malformed, too long and backdated orders refused and not stored; order expiry; an order can be claimed for issuance only once; a refusal by the CA ends in `invalid` |
-| The same two live tests, unmodified, with SoftHSM (`integration-db.yml`) | - | **NOT RUN** | First run is the pull request's CI |
+| The same two live tests, unmodified, with Postgres 16 and SoftHSM (CI) | `integration-db.yml`, job "DB + SoftHSM live tests", [run 52168636125](https://github.com/192d-Wing/OstrichPKI/actions/runs/52168636125) | PASS | PR head bd4bda5. `grpc_handlers_record_verified_peer_as_audit_actor` (which includes the ACME order test) and `issued_certificates_carry_aia_extension_verified_by_openssl` ok; read from the job log by the scribe. All 22 checks of the pull request were green |
 | Real older ca-server, real rolling upgrade, third-party ACME clients | - | **NOT RUN** | - |
 
 **Main new tests:** `validity::tests` in `ostrich-x509`;
@@ -1251,8 +1252,8 @@ also re-run on the final code (`issue_for_order`, `complete_order` included).
 `acme_order_validity_is_honoured` in `ca_grpc_audit_e2e`.
 
 **Known limits:** the local SoftHSM build crashes, so the two live tests ran in a
-scratch copy with a software CA key and with the CA's HSM-key check disabled. They
-are not evidence for the HSM path. The ACME test marks name control as proven in
+scratch copy with a software CA key and with the CA's HSM-key check disabled. The
+evidence for the HSM path is the CI run. The ACME test marks name control as proven in
 the database; it does not run a challenge. Withholding a certificate from an older
 CA is covered by unit tests of the comparison and of the audit record only. The
 evidence for the exclusive claim is the check that `transition_order_status` from
@@ -1261,6 +1262,31 @@ reports that the check fails without the status condition. The two parallel HTTP
 finalize requests in the same test do not reliably collide. No test covers a client
 that disconnects during finalize, a server stop during issuance, a second challenge
 answer on a finished order, or an ACME audit record in the live test.
+
+### 2.22 Test Run 2026-12-27 (ACME issuance is not repeated, POAM-65)
+
+**Scope:** branch `claude/acme-issue-no-retry`, uncommitted, based on `main` @ c70d401. acme-server sends a
+certificate request again only when no connection to the CA could be made.
+**Sources:** orchestrator runs; rows marked "scribe" were re-run by the compliance
+scribe. Host: macOS.
+
+| Gate | Command | Result | Counts / detail |
+|------|---------|--------|-----------------|
+| Workspace unit tests (CI form) | `cargo test --workspace --lib --bins --exclude ostrich-fuzz` | 1106 passed, 0 failed, 1 ignored | Orchestrator |
+| ACME unit tests (scribe) | `cargo test -p ostrich-acme --lib --locked` | PASS | 135 passed, 0 failed, 0 ignored (136 with the test added after the review) |
+| Mutations (orchestrator) | Issuance through `with_retry` again; connect retry disabled | PASS | With `with_retry` the CA gets 2 or 3 requests and the tests fail; without the connect retry `issuance_waits_for_a_ca_that_cannot_be_reached` fails |
+| Live: audit link | `ca_grpc_audit_e2e`, Postgres 16, **modified scratch copy** (software CA key, HSM-key check off) | PASS (not the CI form) | `ca_request_id` of the failed order equals `request_id` in the CA record; fails with a wrong id |
+| Any CI run of this change; a lost answer from a real CA; the same over mTLS | - | **NOT RUN** | - |
+
+**New tests:** `issuance_is_not_repeated_after_the_ca_has_the_request` (the CA never
+answers, or answers `UNAVAILABLE`: one request arrives),
+`issuance_is_not_repeated_after_the_connection_breaks`,
+`issuance_waits_for_a_ca_that_cannot_be_reached` (the CA restarts: the request
+arrives once) and `failed_issuance_names_the_ca_request_in_the_audit_record`.
+
+**Known limits:** the retry tests use a plaintext stand-in CA on loopback, not mTLS
+or a real CA. Only the `UNAVAILABLE` case failed before this change; the timeout and
+broken-connection cases guard against widening the retry rule.
 
 ---
 
@@ -1891,3 +1917,4 @@ cargo tarpaulin --workspace --out Html --output-dir coverage/
 | 2.12 | 2026-10-28 | OstrichPKI Team | Added §2.19, the one-Cargo.lock run (branch `claude/fuzz-single-lockfile`, uncommitted; QA PASS, not re-run by the scribe): CI-form unit tests 1033 / 0 / 1 with `--exclude ostrich-fuzz`; `make test-unit` 894 / 0 / 1; clippy and build include all 12 fuzz targets; unit-graph exclusion proof; guard mutations; all 12 fuzz targets build and smoke-run (4 previously broken fixed); `cargo audit` / `cargo deny` fail only on RUSTSEC-2026-0414 (615 crates); macOS doctest dyld failure recorded as environmental; Docker, GitLab, Linux fuzz and tarpaulin NOT RUN. §5.2: 2026-10-28 note. §5.4: smoke row and a note that the four January rows are unsupported (targets did not compile; third-party parsers only, POAM-2026-10-23-61). Header version and "latest recorded run" updated |
 | 2.13 | 2026-12-27 | OstrichPKI Team | Added §2.20, the advisory remediation and chrono to jiff run (branch `claude/advisory-remediation-2026-12`, uncommitted, based on `main` @ 08ec083; QA PASS): timestamp contract tests, old/new output comparison, session-timeout and scheduler tests, `cargo audit` exit 0. CI, live Postgres, live NATS, Docker and Linux NOT RUN. §5.2: 2026-12-27 note, including 7 npm development-scope advisories found and fixed. Header version and "latest recorded run" updated |
 | 2.14 | 2026-12-27 | OstrichPKI Team | Added §2.21, the ACME requested-validity run (branch `claude/acme-requested-validity`, uncommitted, based on `main` @ 7dc9f8c): 132 `ostrich-acme` and 7 validity unit tests (re-run by the scribe); two live tests in a modified scratch copy with a software CA key. The unmodified live tests with SoftHSM, CI and an older CA NOT RUN |
+| 2.15 | 2026-12-27 | OstrichPKI Team | Added §2.22, the ACME issuance retry fix (branch `claude/acme-issue-no-retry`, uncommitted, based on `main` @ c70d401). §2.21: merged as [PR #250](https://github.com/192d-Wing/OstrichPKI/pull/250), merge commit c70d401; the unmodified live tests with SoftHSM passed in [run 52168636125](https://github.com/192d-Wing/OstrichPKI/actions/runs/52168636125). Header updated |

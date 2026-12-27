@@ -585,6 +585,17 @@ async fn acme_order_validity_is_honoured(pool: &DatabasePool, ca: GrpcClientConf
         (orders("invalid").await, orders("processing").await),
         (1, 0)
     );
+    // AU-3: the failed order's audit record leads to the CA's own record.
+    let linked: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_events acme JOIN audit_events ca \
+         ON ca.details->>'request_id' = acme.details->>'ca_request_id' \
+         WHERE acme.action = 'finalize_order' AND acme.target = $1",
+    )
+    .bind(format!("acme:order:{id}"))
+    .fetch_one(pool.pool())
+    .await
+    .expect("linked audit records");
+    assert_eq!(linked, 1, "ca_request_id is the CA's request_id");
 }
 
 /// Audit events of `event_type` with `outcome = success`.
