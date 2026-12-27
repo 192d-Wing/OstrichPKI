@@ -7,7 +7,7 @@ use crate::{
     extensions::{AuthorityInfoAccess, CertificatePolicy, CrlDistributionPoint, SubjectAltName},
     profile::{CertificateProfile, ExtendedKeyUsage, KeyUsage},
 };
-use chrono::{DateTime, Duration, Utc};
+use ostrich_common::time::{Duration, UtcDateTime};
 use ostrich_common::types::{DistinguishedName, SerialNumber};
 
 /// X.509 certificate builder
@@ -21,9 +21,9 @@ pub struct CertificateBuilder {
     /// Issuer DN
     issuer: Option<DistinguishedName>,
     /// Not before
-    not_before: Option<DateTime<Utc>>,
+    not_before: Option<UtcDateTime>,
     /// Not after
-    not_after: Option<DateTime<Utc>>,
+    not_after: Option<UtcDateTime>,
     /// Public key (DER-encoded SubjectPublicKeyInfo)
     public_key: Option<Vec<u8>>,
     /// Key usage
@@ -79,12 +79,12 @@ impl CertificateBuilder {
     ///
     /// NIST 800-53: CM-2 - Use baseline configuration
     pub fn from_profile(profile: &CertificateProfile) -> Self {
-        let now = Utc::now();
-        let not_after = now + Duration::try_days(profile.validity_days as i64).unwrap();
+        let now = UtcDateTime::now();
+        let not_after = days_after(now, profile.validity_days);
 
         let mut builder = Self::new();
         builder.not_before = Some(now);
-        builder.not_after = Some(not_after);
+        builder.not_after = not_after;
         builder.key_usage = profile.key_usage.clone();
         builder.extended_key_usage = profile.extended_key_usage.clone();
         builder.basic_constraints_ca = profile.basic_constraints_ca;
@@ -111,7 +111,7 @@ impl CertificateBuilder {
     }
 
     /// Set validity period
-    pub fn validity(mut self, not_before: DateTime<Utc>, not_after: DateTime<Utc>) -> Self {
+    pub fn validity(mut self, not_before: UtcDateTime, not_after: UtcDateTime) -> Self {
         self.not_before = Some(not_before);
         self.not_after = Some(not_after);
         self
@@ -119,10 +119,10 @@ impl CertificateBuilder {
 
     /// Set validity period in days from now
     pub fn validity_days(mut self, days: u32) -> Self {
-        let now = Utc::now();
-        let not_after = now + Duration::try_days(days as i64).unwrap();
+        let now = UtcDateTime::now();
+        let not_after = days_after(now, days);
         self.not_before = Some(now);
-        self.not_after = Some(not_after);
+        self.not_after = not_after;
         self
     }
 
@@ -255,6 +255,16 @@ impl CertificateBuilder {
     }
 }
 
+/// `start` plus `days` × 86,400 s, or `None` past year 9999, where no notAfter
+/// can be encoded: `build_tbs` then reports the missing notAfter.
+///
+/// COMPLIANCE MAPPING:
+/// - NIST 800-53: SI-10, SC-17
+/// - RFC 5280 §4.1.2.5
+fn days_after(start: UtcDateTime, days: u32) -> Option<UtcDateTime> {
+    Duration::try_days(i64::from(days)).and_then(|days| start.checked_add(days))
+}
+
 impl Default for CertificateBuilder {
     fn default() -> Self {
         Self::new()
@@ -269,8 +279,8 @@ pub struct TbsCertificate {
     pub serial_number: SerialNumber,
     pub subject: DistinguishedName,
     pub issuer: DistinguishedName,
-    pub not_before: DateTime<Utc>,
-    pub not_after: DateTime<Utc>,
+    pub not_before: UtcDateTime,
+    pub not_after: UtcDateTime,
     pub public_key: Vec<u8>,
     pub key_usage: Vec<KeyUsage>,
     pub extended_key_usage: Vec<ExtendedKeyUsage>,
@@ -447,8 +457,7 @@ impl TbsCertificate {
     }
 
     /// Convert DateTime to X.509 Time (UtcTime or GeneralizedTime)
-    fn datetime_to_time(&self, dt: DateTime<Utc>) -> Result<x509_cert::time::Time> {
-        use chrono::Datelike;
+    fn datetime_to_time(&self, dt: UtcDateTime) -> Result<x509_cert::time::Time> {
         use der::asn1::{GeneralizedTime, UtcTime};
         use x509_cert::time::Time;
 
@@ -844,7 +853,7 @@ mod tests {
 
     #[test]
     fn test_certificate_builder_validity() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let past = now - Duration::try_days(1).unwrap();
 
         let builder = CertificateBuilder::new()

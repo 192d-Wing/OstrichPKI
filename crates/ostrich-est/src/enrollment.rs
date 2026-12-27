@@ -2,7 +2,7 @@
 //!
 //! RFC 7030 §4.2: Simple enrollment and re-enrollment
 
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -68,19 +68,19 @@ pub struct Enrollment {
     pub rejection_reason: Option<String>,
 
     /// Created timestamp
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
 
     /// Updated timestamp
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcDateTime,
 
     /// Approved/rejected timestamp
-    pub processed_at: Option<DateTime<Utc>>,
+    pub processed_at: Option<UtcDateTime>,
 }
 
 impl Enrollment {
     /// Create new pending enrollment
     pub fn new(client_id: String, csr: Vec<u8>) -> Self {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         Self {
             id: Uuid::new_v4(),
@@ -99,22 +99,22 @@ impl Enrollment {
     pub fn approve(&mut self, certificate_id: Uuid) {
         self.status = EnrollmentStatus::Approved;
         self.certificate_id = Some(certificate_id);
-        self.updated_at = Utc::now();
-        self.processed_at = Some(Utc::now());
+        self.updated_at = UtcDateTime::now();
+        self.processed_at = Some(UtcDateTime::now());
     }
 
     /// Reject enrollment
     pub fn reject(&mut self, reason: String) {
         self.status = EnrollmentStatus::Rejected;
         self.rejection_reason = Some(reason);
-        self.updated_at = Utc::now();
-        self.processed_at = Some(Utc::now());
+        self.updated_at = UtcDateTime::now();
+        self.processed_at = Some(UtcDateTime::now());
     }
 
     /// Mark as expired
     pub fn expire(&mut self) {
         self.status = EnrollmentStatus::Expired;
-        self.updated_at = Utc::now();
+        self.updated_at = UtcDateTime::now();
     }
 }
 

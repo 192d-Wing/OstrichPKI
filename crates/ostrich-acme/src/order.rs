@@ -3,7 +3,7 @@
 //! RFC 8555 §7.1.3: Order objects
 //! RFC 8555 §7.4: Applying for certificate issuance
 
-use chrono::{DateTime, Utc};
+use ostrich_common::time::{Duration, UtcDateTime};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -56,18 +56,18 @@ pub struct Order {
 
     /// Expiration time
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub expires: Option<DateTime<Utc>>,
+    pub expires: Option<UtcDateTime>,
 
     /// Identifiers to be included in certificate
     pub identifiers: Vec<Identifier>,
 
     /// Not before time (optional)
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub not_before: Option<DateTime<Utc>>,
+    pub not_before: Option<UtcDateTime>,
 
     /// Not after time (optional)
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub not_after: Option<DateTime<Utc>>,
+    pub not_after: Option<UtcDateTime>,
 
     /// Error (if order failed)
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -85,11 +85,11 @@ pub struct Order {
 
     /// Created timestamp
     #[serde(skip)]
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
 
     /// Updated timestamp
     #[serde(skip)]
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcDateTime,
 }
 
 impl Order {
@@ -97,11 +97,11 @@ impl Order {
     pub fn new(
         account_id: Uuid,
         identifiers: Vec<Identifier>,
-        not_before: Option<DateTime<Utc>>,
-        not_after: Option<DateTime<Utc>>,
+        not_before: Option<UtcDateTime>,
+        not_after: Option<UtcDateTime>,
     ) -> Self {
         let id = Uuid::new_v4();
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         // Create authorization URLs for each identifier
         let authorizations: Vec<String> = (0..identifiers.len())
@@ -112,7 +112,7 @@ impl Order {
             id,
             account_id,
             status: OrderStatus::Pending,
-            expires: Some(now + chrono::Duration::hours(24)),
+            expires: Some(now + Duration::hours(24)),
             identifiers,
             not_before,
             not_after,
@@ -128,27 +128,27 @@ impl Order {
     /// Mark order as ready for finalization
     pub fn mark_ready(&mut self) {
         self.status = OrderStatus::Ready;
-        self.updated_at = Utc::now();
+        self.updated_at = UtcDateTime::now();
     }
 
     /// Mark order as processing
     pub fn mark_processing(&mut self) {
         self.status = OrderStatus::Processing;
-        self.updated_at = Utc::now();
+        self.updated_at = UtcDateTime::now();
     }
 
     /// Mark order as valid with certificate URL
     pub fn mark_valid(&mut self, certificate_url: String) {
         self.status = OrderStatus::Valid;
         self.certificate = Some(certificate_url);
-        self.updated_at = Utc::now();
+        self.updated_at = UtcDateTime::now();
     }
 
     /// Mark order as invalid
     pub fn mark_invalid(&mut self, error: serde_json::Value) {
         self.status = OrderStatus::Invalid;
         self.error = Some(error);
-        self.updated_at = Utc::now();
+        self.updated_at = UtcDateTime::now();
     }
 }
 

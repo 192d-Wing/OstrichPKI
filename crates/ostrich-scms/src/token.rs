@@ -32,7 +32,7 @@
 //! - **FPT_STM.1**: Reliable Time Stamps - All lifecycle events timestamped
 //! - **FAU_GEN.1**: Audit Data Generation - TokenEvent captures audit trail
 
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -88,7 +88,7 @@ pub struct TokenModel {
     pub pkcs11_support: bool,
 
     /// Created timestamp
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
 }
 
 /// Smartcard token
@@ -131,31 +131,31 @@ pub struct Token {
     pub max_so_pin_retries: u8,
 
     /// Manufacturer date
-    pub manufactured_at: DateTime<Utc>,
+    pub manufactured_at: UtcDateTime,
 
     /// Initialization date
-    pub initialized_at: Option<DateTime<Utc>>,
+    pub initialized_at: Option<UtcDateTime>,
 
     /// Personalization date
-    pub personalized_at: Option<DateTime<Utc>>,
+    pub personalized_at: Option<UtcDateTime>,
 
     /// Expiration date
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<UtcDateTime>,
 
     /// Revocation date
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<UtcDateTime>,
 
     /// Created timestamp
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
 
     /// Updated timestamp
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcDateTime,
 }
 
 impl Token {
     /// Create new uninitialized token
     pub fn new(serial_number: String, model_id: Uuid, label: String) -> Self {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         Self {
             id: Uuid::new_v4(),
@@ -181,29 +181,29 @@ impl Token {
     /// Initialize token
     pub fn initialize(&mut self) {
         self.status = TokenStatus::Initialized;
-        self.initialized_at = Some(Utc::now());
-        self.updated_at = Utc::now();
+        self.initialized_at = Some(UtcDateTime::now());
+        self.updated_at = UtcDateTime::now();
     }
 
     /// Personalize token (set user data, keys, certs)
     pub fn personalize(&mut self, assigned_to: String) {
         self.status = TokenStatus::Active;
         self.assigned_to = Some(assigned_to);
-        self.personalized_at = Some(Utc::now());
-        self.updated_at = Utc::now();
+        self.personalized_at = Some(UtcDateTime::now());
+        self.updated_at = UtcDateTime::now();
     }
 
     /// Suspend token
     pub fn suspend(&mut self) {
         self.status = TokenStatus::Suspended;
-        self.updated_at = Utc::now();
+        self.updated_at = UtcDateTime::now();
     }
 
     /// Resume token
     pub fn resume(&mut self) {
         if self.status == TokenStatus::Suspended {
             self.status = TokenStatus::Active;
-            self.updated_at = Utc::now();
+            self.updated_at = UtcDateTime::now();
         }
     }
 
@@ -213,7 +213,7 @@ impl Token {
     /// - NIAP PP-CA FIA_AFL.1.2: Block access after authentication failure threshold
     pub fn block(&mut self) {
         self.status = TokenStatus::Blocked;
-        self.updated_at = Utc::now();
+        self.updated_at = UtcDateTime::now();
     }
 
     /// Unblock token (SO-PIN recovery)
@@ -226,15 +226,15 @@ impl Token {
         if self.status == TokenStatus::Blocked {
             self.status = TokenStatus::Active;
             self.pin_retry_count = self.max_pin_retries;
-            self.updated_at = Utc::now();
+            self.updated_at = UtcDateTime::now();
         }
     }
 
     /// Revoke token
     pub fn revoke(&mut self) {
         self.status = TokenStatus::Revoked;
-        self.revoked_at = Some(Utc::now());
-        self.updated_at = Utc::now();
+        self.revoked_at = Some(UtcDateTime::now());
+        self.updated_at = UtcDateTime::now();
     }
 
     /// Decrement PIN retry counter
@@ -245,7 +245,7 @@ impl Token {
     pub fn decrement_pin_retries(&mut self) -> bool {
         if self.pin_retry_count > 0 {
             self.pin_retry_count -= 1;
-            self.updated_at = Utc::now();
+            self.updated_at = UtcDateTime::now();
 
             if self.pin_retry_count == 0 {
                 self.block();
@@ -263,7 +263,7 @@ impl Token {
     /// - NIAP PP-CA FIA_AFL.1.2: Reset counter after successful authentication
     pub fn reset_pin_retries(&mut self) {
         self.pin_retry_count = self.max_pin_retries;
-        self.updated_at = Utc::now();
+        self.updated_at = UtcDateTime::now();
     }
 }
 
@@ -300,7 +300,7 @@ pub struct TokenKey {
     pub usage: Vec<String>,
 
     /// Created timestamp
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
 }
 
 /// Token event for audit trail
@@ -329,7 +329,7 @@ pub struct TokenEvent {
     pub details: Option<serde_json::Value>,
 
     /// Event timestamp
-    pub occurred_at: DateTime<Utc>,
+    pub occurred_at: UtcDateTime,
 }
 
 impl TokenEvent {
@@ -341,7 +341,7 @@ impl TokenEvent {
             event_type,
             actor,
             details: None,
-            occurred_at: Utc::now(),
+            occurred_at: UtcDateTime::now(),
         }
     }
 

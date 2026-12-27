@@ -32,8 +32,8 @@ use crate::{
     request::OcspRequest,
     response::{self, CertStatus, OcspResponse, SingleResponse},
 };
-use chrono::{Duration, Utc};
 use ostrich_audit::{AuditEventBuilder, AuditSink, EventOutcome, EventType};
+use ostrich_common::time::{Duration, UtcDateTime};
 use ostrich_crypto::{Algorithm, CryptoProvider, KeyHandle};
 use ostrich_db::{DatabasePool, repository::CertificateRepository};
 use std::sync::Arc;
@@ -262,7 +262,7 @@ impl OcspResponder {
         // Note: expired certificates still return "good" per OCSP spec.
         let cert_status = if cert.revoked {
             CertStatus::Revoked {
-                revocation_time: cert.revocation_time.unwrap_or_else(Utc::now),
+                revocation_time: cert.revocation_time.unwrap_or_else(UtcDateTime::now),
                 revocation_reason: cert.revocation_reason.map(|r| r as u8),
             }
         } else {
@@ -275,8 +275,10 @@ impl OcspResponder {
             issuer_key_hash: request.issuer_key_hash.clone(),
             hash_algorithm: request.hash_algorithm.oid().to_string(),
             cert_status,
-            this_update: Utc::now(),
-            next_update: Some(Utc::now() + Duration::seconds(self.config.response_validity)),
+            this_update: UtcDateTime::now(),
+            next_update: Some(
+                UtcDateTime::now() + Duration::seconds(self.config.response_validity),
+            ),
         };
 
         // Sign the response
@@ -334,7 +336,7 @@ impl OcspResponder {
             issuer_key_hash: request.issuer_key_hash,
             hash_algorithm: request.hash_algorithm.oid().to_string(),
             cert_status: CertStatus::Unknown,
-            this_update: Utc::now(),
+            this_update: UtcDateTime::now(),
             next_update: None,
         };
 
@@ -404,7 +406,7 @@ impl OcspResponder {
         // Encode the TBS once - these exact bytes are signed and emitted
         let tbs_der = response::encode_tbs_response_data(
             &responder_name_der,
-            Utc::now(),
+            UtcDateTime::now(),
             &responses,
             nonce.as_deref(),
         )?;

@@ -22,8 +22,10 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 anyhow = { workspace = true }
 
-# Time
-chrono = { workspace = true }
+# Time (`ostrich_common::time`, the workspace's only timestamp type)
+jiff = { workspace = true }
+# sqlx codec bridge for `ostrich_common::time::UtcDateTime`.
+time = { workspace = true }
 
 # Utilities
 # v5 (name-based UUID) derives a stable id from a trusted-proxy subject DN.

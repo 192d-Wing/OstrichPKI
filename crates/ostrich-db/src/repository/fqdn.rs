@@ -11,15 +11,15 @@
 //! - RFC 5280 §4.2.1.6: SubjectAltName is the identity being aggregated
 
 use crate::{DatabasePool, Error, Result, models::Certificate};
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 
 /// One row of the distinct-FQDN listing.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct FqdnSummary {
     pub fqdn: String,
     pub certificate_count: i64,
-    pub first_seen: DateTime<Utc>,
-    pub last_issued: DateTime<Utc>,
+    pub first_seen: UtcDateTime,
+    pub last_issued: UtcDateTime,
 }
 
 /// Operator-set renewal-notification contact for an FQDN.
@@ -28,7 +28,7 @@ pub struct FqdnNotification {
     pub fqdn: String,
     pub email: String,
     pub updated_by: Option<String>,
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcDateTime,
 }
 
 /// Repository for per-FQDN certificate history and renewal contacts.

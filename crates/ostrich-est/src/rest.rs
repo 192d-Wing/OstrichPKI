@@ -2403,7 +2403,8 @@ async fn create_enrollment_token(
         .ttl_seconds
         .unwrap_or(DEFAULT_TTL)
         .clamp(MIN_TTL, MAX_TTL);
-    let expires_at = chrono::Utc::now() + chrono::Duration::seconds(ttl);
+    let expires_at =
+        ostrich_common::time::UtcDateTime::now() + ostrich_common::time::Duration::seconds(ttl);
 
     // Clamp the use budget: single-use by default, at most 1000 devices. A
     // multi-use token stays identity-pinned and time-limited; the cap bounds the
@@ -2564,7 +2565,7 @@ async fn list_enrollment_tokens(
         .await
         .map_err(|e| Error::Internal(format!("Failed to list enrollment tokens: {e}")))?;
 
-    let now = chrono::Utc::now();
+    let now = ostrich_common::time::UtcDateTime::now();
     let tokens = rows
         .into_iter()
         .map(|r| {

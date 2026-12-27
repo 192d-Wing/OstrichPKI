@@ -1,7 +1,7 @@
 # OstrichPKI Installation Guide
 
-**Document Version:** 1.2
-**Last Updated:** 2026-10-25
+**Document Version:** 1.4
+**Last Updated:** 2026-12-27
 **OstrichPKI Version:** 0.15.0
 **NIAP Reference:** AGD_PRE.1 - Preparative Procedures
 **Audience:** System Administrators, Security Engineers
@@ -563,6 +563,10 @@ ostrich-admin db status
 # Connection: OK
 ```
 
+**Upgrading an existing database?** First do the checks in
+[ADMIN_GUIDE.md §3.8](ADMIN_GUIDE.md#38-upgrade-checks-date-range-and-session-timeouts):
+dates past year 9999 in `acme_orders`, and web-ui / npe-portal session timeouts.
+
 ---
 
 ## 8. TLS Certificate Configuration
@@ -925,3 +929,4 @@ sudo systemctl daemon-reload
 | 1.0 | January 2026 | OstrichPKI Team | Initial release |
 | 1.2 | 2026-10-25 | OstrichPKI Team | §4.2 / §4.3: CA gRPC mTLS prerequisites (dev certs via `make dev-grpc-certs` into `.dev-grpc-certs/`, required Helm secrets, dedicated service-identity CA before first install). Branch `claude/grpc-mtls`, uncommitted. Version 1.1 had no history row |
 | 1.3 | 2026-10-26 | OstrichPKI Team | §4.2 CA gRPC note: per-role subject lists, profile allowlists, removed `CA_GRPC_ALLOWED_CLIENT_SUBJECTS`, admin single-anchor and direct-issuance conditions, `docker run --env-file` quoting (branch `claude/grpc-per-method-authz`, uncommitted) |
+| 1.4 | 2026-12-27 | OstrichPKI Team | §7.4: pointer to the pre-upgrade checks in ADMIN_GUIDE.md §3.8. Header version corrected from 1.2 |

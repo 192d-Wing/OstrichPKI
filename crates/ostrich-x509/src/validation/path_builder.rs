@@ -95,15 +95,15 @@ impl PathBuilder {
 mod tests {
     use super::*;
     use crate::parser::ParsedCertificate;
-    use chrono::Utc;
+    use ostrich_common::time::UtcDateTime;
 
     fn create_test_cert(subject: &str, issuer: &str) -> ParsedCertificate {
         ParsedCertificate {
             serial_number: vec![0x01],
             subject_dn: subject.to_string(),
             issuer_dn: issuer.to_string(),
-            not_before: Utc::now(),
-            not_after: Utc::now(),
+            not_before: UtcDateTime::now(),
+            not_after: UtcDateTime::now(),
             public_key: vec![0x30, 0x82, 0x01, 0x22],
             signature: vec![0x00, 0x01, 0x02],
             signature_algorithm: "1.2.840.10045.4.3.2".to_string(),

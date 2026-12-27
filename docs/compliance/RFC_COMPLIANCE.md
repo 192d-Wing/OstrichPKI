@@ -1,7 +1,7 @@
 # RFC Standards Compliance Matrix
 
-**Document Version:** 2.11
-**Date:** 2026-10-26
+**Document Version:** 2.12
+**Date:** 2026-12-27
 **OstrichPKI Version:** 0.15.0
 **Compliance Status:** Excellent (85%)
 **Last Updated:** Phase 19 completion - HSM enforcement and 98% NIAP compliance
@@ -62,7 +62,11 @@ This document tracks OstrichPKI's compliance with core PKI and protocol RFCs as 
   against a SoftHSM-backed root (E2E suite `tests/integration/ca_core_test.rs`,
   7/7 passing)
 - ✅ §4.1.2.4 - Issuer: Distinguished Name present with proper RFC 4514 parsing
-- ✅ §4.1.2.5 - Validity: notBefore and notAfter fields
+- ✅ §4.1.2.5 - Validity: notBefore and notAfter fields; UTCTime through 2049,
+  GeneralizedTime from 2050, and `99991231235959Z` held exactly. Evidence
+  (local, 2026-12-27): exact DER bytes in `certificate_validity_der`,
+  `parsed_certificate_dates` and `validity_past_year_9999_is_an_error`
+  ([timestamp_contract_tests.rs](../../crates/ostrich-x509/src/timestamp_contract_tests.rs))
 - ✅ §4.1.2.6 - Subject: Distinguished Name present with proper RFC 4514 parsing
 - ✅ §4.1.2.7 - Subject Public Key Info: Algorithm and key
 
@@ -184,7 +188,11 @@ This document tracks OstrichPKI's compliance with core PKI and protocol RFCs as 
 - ✅ §5.1.2.1 - **Version**: v2 CRLs (version = 1)
 - ✅ §5.1.2.2 - **Signature Algorithm**: Matches signature field
 - ✅ §5.1.2.3 - **Issuer**: Issuing CA distinguished name
-- ✅ §5.1.2.4 - **thisUpdate**: CRL issue time in GeneralizedTime
+- ✅ §5.1.2.4 - **thisUpdate**: CRL issue time, UTCTime through 2049 and
+  GeneralizedTime from 2050 (corrected 2026-12-27: this line said
+  GeneralizedTime; the code did not change). The same rule applies to
+  nextUpdate and revocationDate; exact DER bytes in `crl_times_der`
+  ([timestamp_contract_tests.rs](../../crates/ostrich-x509/src/timestamp_contract_tests.rs))
 - ✅ §5.1.2.5 - **nextUpdate**: Next CRL scheduled time (SHOULD be present - implemented)
 - ✅ §5.1.2.6 - **Revoked Certificates**: Sequence of revoked certificate entries
 
@@ -212,6 +220,13 @@ This document tracks OstrichPKI's compliance with core PKI and protocol RFCs as 
 - ✅ **ASN.1 ENUMERATED encoding**: Manual encoding with tag 0x0A for reason codes
 - ⚪ §5.3.2 - Invalidity Date: Not implemented (rarely used)
 - ⚪ §5.3.3 - Certificate Issuer: Not implemented (for indirect CRLs)
+
+**CRL parsing:**
+
+- 🔴 Not implemented. The public `parse_crl` in
+  [parser.rs](../../crates/ostrich-x509/src/parser.rs) is a stub that returns a
+  current, empty CRL for any non-empty input. It has no callers
+  (POAM-2026-10-23-64)
 
 **ASN.1 DER Encoding:**
 
@@ -855,7 +870,7 @@ list previously numbered accounts as §7.1.1 through challenges as §7.1.4).
 - ✅ §7.1.4 - Authorization objects (2026-10-26): a `*.<base>` order
   identifier gets an authorization for `<base>` with `"wildcard": true`; the
   `wildcard` field is omitted unless true (`map_db_authorization_to_service`,
-  rest.rs line 1835; tests `authorization_json_wildcard_only_when_true`,
+  rest.rs line 1837; tests `authorization_json_wildcard_only_when_true`,
   `qa_authorization_json_wildcard_text`). Challenges offered per identifier
   (`AuthzIdentifier::challenge_types`, identifier.rs line 88): dns →
   http-01, dns-01, tls-alpn-01 (dns-01 omitted when `_acme-challenge.<name>.`
@@ -866,7 +881,7 @@ list previously numbered accounts as §7.1.1 through challenges as §7.1.4).
   must never run for its authorization (non-dns-01 on a wildcard
   authorization, non-http-01 on an `ip` authorization, a stored value
   containing `*` from before the fix) is refused by `check_challenge_permitted`
-  (rest.rs line 1227) before any network I/O
+  (rest.rs line 1229) before any network I/O
 - 🟡 §7.1.6 - Status changes: finalize accepts only a `ready`, unexpired order
   whose authorizations are all `valid` and unexpired (see §7.4 Finalizing an
   Order). **Deviation (RFC-006, 2026-10-26 wildcard run; pre-existing):** an
@@ -887,7 +902,7 @@ list previously numbered accounts as §7.1.1 through challenges as §7.1.4).
 - [rest.rs:305-424](../../crates/ostrich-acme/src/rest.rs#L305-L424) - Authorizations
 - [rest.rs:464-522](../../crates/ostrich-acme/src/rest.rs#L464-L522) - Challenges
 - `new_order` ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 698), `check_challenge_permitted`
-  (line 1227), `check_order_finalizable` (line 1477) and
+  (line 1229), `check_order_finalizable` (line 1479) and
   [identifier.rs](../../crates/ostrich-acme/src/identifier.rs) - identifier handling (2026-10-26). The four
   line ranges above predate this change and were not re-verified
 
@@ -924,7 +939,7 @@ list previously numbered accounts as §7.1.1 through challenges as §7.1.4).
 
 #### §7.4: Finalizing an Order
 
-**Status:** 🟢 **Compliant**
+**Status:** 🟡 **Partial** (🟢 Compliant until 2026-12-27, which overstated it; the code did not change)
 
 **Requirement:** The CSR submitted at finalization MUST request exactly the set
 of identifiers authorized in the order.
@@ -935,8 +950,8 @@ of identifiers authorized in the order.
 - ✅ Order ownership checked against the authenticated account
 - ✅ All authorizations must be `valid` before issuance (§7.1.6)
 - ✅ **Order state and identifier binding (2026-10-26, branch `claude/acme-wildcard-identifiers`, uncommitted):**
-  `check_order_finalizable` ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 1477, called at
-  line 1616 after the ownership check and before the CSR match and any state
+  `check_order_finalizable` ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 1479, called at
+  line 1618 after the ownership check and before the CSR match and any state
   change) refuses unless the order is `ready` and unexpired
   (`orderNotReady`). It re-applies the newOrder identifier rules to the stored
   identifiers and requires the order's authorizations to match them
@@ -954,6 +969,11 @@ of identifiers authorized in the order.
   `qa_finalizable_wildcard_flag_binding`,
   `qa_finalizable_fails_closed_on_any_bad_row`. The call in `finalize_order`
   is verified by inspection only (Postgres integration tests NOT RUN; QA-005)
+- 🔴 **Order validity not honoured (RFC-201, pre-existing,
+  POAM-2026-10-23-62):** newOrder accepts `notBefore` / `notAfter`, silently
+  drops malformed values, and echoes the rest in the order, but the CA request
+  carries no validity, so the certificate gets the full profile lifetime. §7.4
+  requires an error when the request cannot be fulfilled as specified
 - ⚠️ **Deviation (RFC-006):** expired orders and authorizations are refused
   but not moved to `invalid` / `expired` (see §7.1.6)
 - ⚠️ Concurrent finalize requests for one `ready` order are not serialized
@@ -1003,7 +1023,7 @@ of identifiers authorized in the order.
   (`internal_errors_do_not_leak_detail`, `client_errors_keep_descriptive_detail`).
   **Challenge errors (2026-10-26):** a failed challenge's stored `error` is now
   built by `challenge_error_document`
-  ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 1183) from
+  ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 1185) from
   `Error::error_type()` and `Error::client_detail()`, so it carries a type
   registered in §6.7 and no internal text (previously always `unauthorized`
   with the raw error string). `Error::ChallengeValidation` and
@@ -1029,7 +1049,7 @@ of identifiers authorized in the order.
 
 #### §7.4: Applying for Certificate Issuance
 
-**Status:** 🟢 **Compliant**
+**Status:** 🟡 **Partial** (requested `notBefore` / `notAfter` not honoured, POAM-2026-10-23-62)
 
 **Order Lifecycle:**
 
@@ -1324,7 +1344,7 @@ handling in `new_order` was fixed on 2026-10-26
 - [crates/ostrich-acme/src/identifier.rs](../../crates/ostrich-acme/src/identifier.rs) - `parse_ip`
   (line 179), `is_ipv4_embedded` (line 209), `IP_CHALLENGES` (line 59)
 - [crates/ostrich-acme/src/rest.rs](../../crates/ostrich-acme/src/rest.rs) - `check_challenge_permitted`
-  (line 1227), `check_order_finalizable` (line 1477)
+  (line 1229), `check_order_finalizable` (line 1479)
 - [crates/ostrich-acme/src/validation.rs](../../crates/ostrich-acme/src/validation.rs) - `http01_challenge_url`
   (line 1342), `url_connect_host` (line 1358)
 
@@ -2152,6 +2172,7 @@ consumed by the TAMP messages above.
 | 2.9 | 2026-10-26 | OstrichPKI Team | "RFC 3986: URI path handling in the web-ui BFF proxy": "branch, uncommitted" replaced by the merge reference ([PR #191](https://github.com/192d-Wing/OstrichPKI/pull/191), merge commit 635c5c3); POAM-2026-10-23-43 closed on GitHub Actions [run 40360909224](https://github.com/192d-Wing/OstrichPKI/actions/runs/40360909224). Conformance statements unchanged; npe-portal still pending (POAM-46). No compliance percentage changed |
 | 2.10 | 2026-10-26 | OstrichPKI Team | npe-portal BFF proxy raw path (branch `claude/npe-portal-proxy-raw-path`, uncommitted; run record `target/agent-workflow/20261026-113138-npe-proxy-raw-path/`). The RFC 3986 section now covers both BFF proxies (renamed "RFC 3986: URI path handling in the BFF proxies"). It names the canonical shared module `ostrich_common::util::proxy_path` and notes that web-ui keeps an identical copy until a follow-up. The "npe-portal not yet" deviation was removed. Added the npe-portal empty-remainder 404 and the test and fuzz evidence. The web-ui reference was updated to commit e56a09e / PR #191. No status change |
 | 2.11 | 2026-10-26 | OstrichPKI Team | ACME wildcard identifiers (branch `claude/acme-wildcard-identifiers`, uncommitted; run record `target/agent-workflow/20261026-acme-wildcard/`). RFC 8555 §7.1 🟡 Partial → 🟢 Implemented (not Compliant: DB path and handler wiring not integration-tested; §7.1.6 deviation RFC-006). §7.1.3 / §7.1.4 ✅ (newOrder identifier validation; wildcard authorization for the base domain with `wildcard: true`, field omitted unless true; per-identifier challenge offering); §7.1.5 challenge refusal before I/O; §7.1.6 deviation RFC-006 (expired orders not moved to `invalid`). §7.4 finalize binding checks added (ready / unexpired order, one-to-one authorization binding, `ip` proven by http-01); concurrent finalize not serialized recorded. §6.7 newOrder error mapping added; deviation RFC-004 (no §6.7.1 subproblems). §7.5 status text: wildcard gap removed, stays 🟡 Partial; §8.3 IPv6 bracketing; §8.4 base-domain lookup and 255-octet offering rule. New RFC 8738 section (🟡 Partial: §3, §5, §7 ✅; §6 deferred under POAM-2026-10-23-52). RFC 8737 gaps note RFC 8738 §6. Stale validation.rs / rest.rs line references refreshed. RFC 8555 summary percentage (85%) not recalculated. |
+| 2.12 | 2026-12-27 | OstrichPKI Team | Corrections from the RFC review of the chrono to jiff migration (branch `claude/advisory-remediation-2026-12`, uncommitted, based on `main` @ 08ec083; run record `target/agent-workflow/20261227-advisory-remediation/`). RFC 5280 §5.1.2.4: thisUpdate is UTCTime through 2049, not always GeneralizedTime. §4.1.2.5: exact-DER contract tests added as evidence. CRL parsing recorded as not implemented (`parse_crl` stub, POAM-2026-10-23-64). RFC 8555 §7.4 (both sections) 🟢 Compliant → 🟡 Partial: requested order validity is not honoured (POAM-2026-10-23-62). These are documentation corrections; the behaviour is pre-existing. Overall percentage not recalculated |
 
 ---
 

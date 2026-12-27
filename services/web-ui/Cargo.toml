@@ -41,7 +41,6 @@ hyper = { workspace = true }
 hyper-util = { workspace = true, features = ["client-legacy", "http1", "tokio"] }
 
 # OIDC/OAuth
-oauth2 = { workspace = true }
 cookie = { workspace = true }
 
 # HTTP client
@@ -59,7 +58,6 @@ thiserror = { workspace = true }
 
 # Utilities
 base64 = { workspace = true }
-chrono = { workspace = true }
 uuid = { workspace = true }
 sha2 = { workspace = true }
 

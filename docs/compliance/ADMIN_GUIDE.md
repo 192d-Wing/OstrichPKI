@@ -1,7 +1,7 @@
 # OstrichPKI Administrative Guidance
 
-**Document Version:** 1.6
-**Last Updated:** 2026-10-26
+**Document Version:** 1.7
+**Last Updated:** 2026-12-27
 **NIAP Reference:** AGD_OPE.1 - Operational User Guidance
 **Audience:** CA Administrators, Operations Staff, Security Officers
 
@@ -485,6 +485,36 @@ stores anything:
 
 **Not provided:** CAA checking (RFC 8659) and multi-perspective validation
 (POAM-2026-10-23-41).
+
+### 3.8 Upgrade Checks: Date Range and Session Timeouts
+
+Applies to the first release after 0.17.0 (2026-12-27 change, not yet
+released). Do both checks **before** you upgrade.
+
+**1. Dates past year 9999.** The new version cannot read a date after
+9999-12-31. An ACME order that holds one can no longer be loaded. In the
+OstrichPKI database, this query must return no rows:
+
+```sql
+SELECT order_id, status, not_before, not_after
+FROM acme_orders
+WHERE not_before >= TIMESTAMPTZ '10000-01-01 00:00:00+00'
+   OR not_after  >= TIMESTAMPTZ '10000-01-01 00:00:00+00';
+```
+
+If it returns rows, back up the database, then set the out-of-range column to
+`NULL` in those rows. acme-server does not use these two columns for issuance
+(POAM-2026-10-23-62), so no certificate changes. The query has not been run
+against a live database by the project.
+
+notify-server skips a `schedules` row it cannot read (for example a
+`notification_time` of `24:00:00`) and sends no expiry notices for that
+certificate. Alert on its log message `schedule row cannot be read`.
+
+**2. Session timeouts.** web-ui and npe-portal now refuse to start if their
+session timeouts are out of range. Check the configuration file of each against
+[Appendix B.5](#b5-session-timeout-configuration-fta_ssl1). The defaults and the
+shipped configurations are in range.
 
 ---
 
@@ -1338,6 +1368,19 @@ session:
   require_reauthentication: true
 ```
 
+**web-ui and npe-portal** use their own JSON configuration files, with timeouts
+in seconds in the `session` object:
+
+| Setting | web-ui default | npe-portal default |
+|---------|----------------|--------------------|
+| `inactivityTimeoutSecs` | 900 (15 minutes) | 1800 (30 minutes) |
+| `absoluteTimeoutSecs` | 28800 (8 hours) | 28800 (8 hours) |
+
+From the first release after 0.17.0, both services refuse to start unless
+`0 < inactivityTimeoutSecs <= absoluteTimeoutSecs <= 604800` (7 days). The
+startup error names both values. This is an outer limit, not a recommended
+setting.
+
 **Session Management Commands:**
 
 ```bash
@@ -1426,3 +1469,4 @@ Complete this checklist before placing OstrichPKI into production:
 | 1.4 | 2026-10-26 | OstrichPKI Team | Section 3.6 item 4 rewritten for per-method gRPC authorization (three role lists, method table, profile allowlists, requestor and EST username rule, admin identities: one per named operator, issued directly by the single anchor, port-forward / NetworkPolicy access); item 5 role-list removal and CA-rotation note; Appendix A and C.6 updated. Branch `claude/grpc-per-method-authz`, uncommitted |
 | 1.5 | 2026-10-26 | OstrichPKI Team | New Section 3.7 ACME dns-01 resolvers (`ACME_DNS01_RESOLVERS` / `--dns01-resolvers`, Helm `acme.dns01Resolvers`, defaults, refusals, DNSSEC-validating resolver on a trusted segment, negative-cache TTL cap, subscriber-visible behaviour changes); Appendix A variable and Appendix C.6 checklist item. Header version 1.3 → 1.5 (1.4 had not updated it). Branch `claude/dns01-resolver-fix`, uncommitted |
 | 1.6 | 2026-10-26 | OstrichPKI Team | Section 3.7: wildcard orders now supported (dns-01 only), IP identifiers http-01 only, 100-identifier cap, no issuance-name policy yet (POAM-2026-10-23-56), pre-upgrade authorizations unusable, ACME audit records and best-effort sink. Branch `claude/acme-wildcard-identifiers`, uncommitted |
+| 1.7 | 2026-12-27 | OstrichPKI Team | New Section 3.8 upgrade checks (dates past year 9999 in `acme_orders`, session timeouts); Appendix B.5: web-ui and npe-portal timeout settings and startup limits. Branch `claude/advisory-remediation-2026-12`, uncommitted, based on `main` @ 08ec083 |

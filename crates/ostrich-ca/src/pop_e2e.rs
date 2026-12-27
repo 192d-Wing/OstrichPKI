@@ -187,7 +187,7 @@ async fn proof_of_possession_is_enforced_for_end_entity_issuance() {
         .await
         .unwrap();
 
-    let now = chrono::Utc::now();
+    let now = ostrich_common::time::UtcDateTime::now();
     let ca_certificate = Certificate {
         id: ca_cert_row.id,
         ca_id: ca_cert_row.id,

@@ -10,7 +10,7 @@
 //! - NIAP PP-CA: FAU_GEN.2 (User Identity Association)
 
 use axum::{extract::Request, http::Method, middleware::Next, response::Response};
-use chrono::Utc;
+use ostrich_common::time::UtcDateTime;
 use std::time::Instant;
 use tracing::{info, warn};
 use uuid::Uuid;
@@ -53,7 +53,7 @@ pub async fn audit_middleware(mut request: Request, next: Next) -> Response {
 
     // Record start time
     let start = Instant::now();
-    let timestamp = Utc::now();
+    let timestamp = UtcDateTime::now();
 
     // Extract client IP if available (from X-Forwarded-For or connection)
     let client_ip = extract_client_ip(&request);

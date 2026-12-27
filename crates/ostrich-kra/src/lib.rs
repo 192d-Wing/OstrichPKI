@@ -55,3 +55,6 @@ pub use error::{Error, Result};
 pub use escrow::{KeyEscrow, KeyEscrowRequest};
 pub use recovery::{KeyRecovery, RecoveryAgent, RecoveryRequest, RecoveryShare};
 pub use shamir::{ShamirSecretSharing, Share};
+
+#[cfg(test)]
+mod timestamp_contract_tests;

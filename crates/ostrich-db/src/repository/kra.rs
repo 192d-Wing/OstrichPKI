@@ -6,7 +6,7 @@ use crate::{
     DatabasePool, Result,
     models::{EscrowedKey, RecoveryAgent, RecoveryRequest, RecoveryShare},
 };
-use chrono::Utc;
+use ostrich_common::time::UtcDateTime;
 use uuid::Uuid;
 
 /// KRA Repository
@@ -37,7 +37,7 @@ impl KraRepository {
         algorithm: &str,
     ) -> Result<EscrowedKey> {
         let id = Uuid::new_v4();
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let key = sqlx::query_as::<_, EscrowedKey>(
             r#"
@@ -101,7 +101,7 @@ impl KraRepository {
         active: bool,
     ) -> Result<RecoveryAgent> {
         let id = Uuid::new_v4();
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let agent = sqlx::query_as::<_, RecoveryAgent>(
             r#"
@@ -150,7 +150,7 @@ impl KraRepository {
 
     /// Update recovery agent status
     pub async fn update_agent_status(&self, id: Uuid, active: bool) -> Result<RecoveryAgent> {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let agent = sqlx::query_as::<_, RecoveryAgent>(
             r#"
@@ -183,7 +183,7 @@ impl KraRepository {
         total_agents: i32,
     ) -> Result<RecoveryRequest> {
         let id = Uuid::new_v4();
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let request = sqlx::query_as::<_, RecoveryRequest>(
             r#"
@@ -242,7 +242,7 @@ impl KraRepository {
         id: Uuid,
         status: &str,
     ) -> Result<RecoveryRequest> {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let request = sqlx::query_as::<_, RecoveryRequest>(
             r#"
@@ -295,7 +295,7 @@ impl KraRepository {
 
     /// Submit a recovery share
     pub async fn submit_recovery_share(&self, id: Uuid) -> Result<RecoveryShare> {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let share = sqlx::query_as::<_, RecoveryShare>(
             r#"

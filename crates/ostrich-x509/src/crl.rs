@@ -3,7 +3,7 @@
 //! RFC 5280 §5 - Certificate revocation lists
 
 use crate::{Result, builder::CrlBuilder, parser::RevocationReason};
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use ostrich_common::types::DistinguishedName;
 
 /// CRL generator
@@ -44,7 +44,7 @@ impl CrlGenerator {
     ) -> Result<CrlBuilder> {
         let mut builder = CrlBuilder::new()
             .issuer(self.issuer.clone())
-            .this_update(Utc::now())
+            .this_update(UtcDateTime::now())
             .next_update_hours(self.validity_hours)
             .crl_number(crl_number);
 
@@ -70,7 +70,7 @@ pub struct RevokedCertificateInfo {
     /// Serial number
     pub serial_number: Vec<u8>,
     /// Revocation time
-    pub revocation_time: DateTime<Utc>,
+    pub revocation_time: UtcDateTime,
     /// Revocation reason
     pub reason: Option<RevocationReason>,
 }
@@ -79,7 +79,7 @@ impl RevokedCertificateInfo {
     /// Create new revoked certificate info
     pub fn new(
         serial_number: Vec<u8>,
-        revocation_time: DateTime<Utc>,
+        revocation_time: UtcDateTime,
         reason: Option<RevocationReason>,
     ) -> Self {
         Self {
@@ -100,7 +100,7 @@ mod tests {
 
         let revoked = vec![RevokedCertificateInfo::new(
             vec![1, 2, 3],
-            Utc::now(),
+            UtcDateTime::now(),
             Some(RevocationReason::KeyCompromise),
         )];
 

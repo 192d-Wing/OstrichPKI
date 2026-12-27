@@ -36,3 +36,6 @@ pub use sink::{AuditSink, DatabaseAuditSink};
 
 #[cfg(any(test, feature = "testing"))]
 pub use sink::MemoryAuditSink;
+
+#[cfg(test)]
+mod timestamp_contract_tests;

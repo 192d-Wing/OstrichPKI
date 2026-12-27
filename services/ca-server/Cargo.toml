@@ -52,7 +52,6 @@ async-nats = { workspace = true }
 # Zeroize the NATS password in memory after use (NIST 800-53 SI-12).
 zeroize = { workspace = true }
 sqlx = { workspace = true }
-chrono = { workspace = true }
 
 # Logging
 tracing = { workspace = true }

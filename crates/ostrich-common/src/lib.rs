@@ -10,9 +10,15 @@ pub mod grpc_tls;
 pub mod health;
 pub mod oid;
 pub mod test_constants;
+pub mod time;
 pub mod tls;
 pub mod types;
 pub mod util;
+
+#[cfg(test)]
+mod timestamp_contract_tests;
+#[cfg(test)]
+mod timestamp_pg_codec_tests;
 
 // Re-exports for convenience
 pub use auth::{

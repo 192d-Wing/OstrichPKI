@@ -3,7 +3,7 @@
 //! RFC 5280 §5 - Certificate revocation lists
 
 use crate::{Error, Result, parser::RevocationReason};
-use chrono::{DateTime, Duration, Utc};
+use ostrich_common::time::{Duration, UtcDateTime};
 use ostrich_common::types::DistinguishedName;
 
 /// CRL builder
@@ -13,9 +13,9 @@ pub struct CrlBuilder {
     /// Issuer DN
     issuer: Option<DistinguishedName>,
     /// This update time
-    this_update: Option<DateTime<Utc>>,
+    this_update: Option<UtcDateTime>,
     /// Next update time
-    next_update: Option<DateTime<Utc>>,
+    next_update: Option<UtcDateTime>,
     /// CRL number
     crl_number: Option<u64>,
     /// Revoked certificates
@@ -81,22 +81,24 @@ impl CrlBuilder {
     }
 
     /// Set this update time (defaults to now)
-    pub fn this_update(mut self, time: DateTime<Utc>) -> Self {
+    pub fn this_update(mut self, time: UtcDateTime) -> Self {
         self.this_update = Some(time);
         self
     }
 
     /// Set next update time
-    pub fn next_update(mut self, time: DateTime<Utc>) -> Self {
+    pub fn next_update(mut self, time: UtcDateTime) -> Self {
         self.next_update = Some(time);
         self
     }
 
     /// Set next update in hours from now
     pub fn next_update_hours(mut self, hours: u32) -> Self {
-        let now = self.this_update.unwrap_or_else(Utc::now);
-        let next = now + Duration::try_hours(hours as i64).unwrap();
-        self.next_update = Some(next);
+        let now = self.this_update.unwrap_or_else(UtcDateTime::now);
+        // Past year 9999 there is no encodable nextUpdate: leave it unset so
+        // that `build_tbs` reports an error (RFC 5280 §5.1.2.5).
+        self.next_update =
+            Duration::try_hours(i64::from(hours)).and_then(|hours| now.checked_add(hours));
         self
     }
 
@@ -112,7 +114,7 @@ impl CrlBuilder {
     pub fn add_revoked(
         mut self,
         serial_number: Vec<u8>,
-        revocation_time: DateTime<Utc>,
+        revocation_time: UtcDateTime,
         reason: Option<RevocationReason>,
     ) -> Self {
         self.revoked_certificates.push(RevokedEntry {
@@ -148,7 +150,7 @@ impl CrlBuilder {
             .issuer
             .ok_or_else(|| Error::Build("Issuer is required".to_string()))?;
 
-        let this_update = self.this_update.unwrap_or_else(Utc::now);
+        let this_update = self.this_update.unwrap_or_else(UtcDateTime::now);
 
         let next_update = self
             .next_update
@@ -188,7 +190,7 @@ pub struct RevokedEntry {
     /// Serial number of revoked certificate
     pub serial_number: Vec<u8>,
     /// Revocation time
-    pub revocation_time: DateTime<Utc>,
+    pub revocation_time: UtcDateTime,
     /// Revocation reason
     pub reason: Option<RevocationReason>,
 }
@@ -199,8 +201,8 @@ pub struct RevokedEntry {
 #[derive(Debug, Clone)]
 pub struct TbsCrl {
     pub issuer: DistinguishedName,
-    pub this_update: DateTime<Utc>,
-    pub next_update: DateTime<Utc>,
+    pub this_update: UtcDateTime,
+    pub next_update: UtcDateTime,
     pub crl_number: Option<u64>,
     pub revoked_certificates: Vec<RevokedEntry>,
     pub authority_key_id: Option<Vec<u8>>,
@@ -417,8 +419,7 @@ impl TbsCrl {
 
     /// Convert DateTime to X.509 Time (UtcTime or GeneralizedTime)
     /// (Same implementation as in certificate builder)
-    fn datetime_to_time(&self, dt: DateTime<Utc>) -> Result<x509_cert::time::Time> {
-        use chrono::Datelike;
+    fn datetime_to_time(&self, dt: UtcDateTime) -> Result<x509_cert::time::Time> {
         use der::asn1::{GeneralizedTime, UtcTime};
         use x509_cert::time::Time;
 
@@ -599,12 +600,12 @@ mod tests {
     fn test_crl_builder() {
         let builder = CrlBuilder::new()
             .issuer(DistinguishedName::new())
-            .this_update(Utc::now())
+            .this_update(UtcDateTime::now())
             .next_update_hours(24)
             .crl_number(1)
             .add_revoked(
                 vec![1, 2, 3],
-                Utc::now(),
+                UtcDateTime::now(),
                 Some(RevocationReason::KeyCompromise),
             );
 
@@ -617,7 +618,7 @@ mod tests {
 
     #[test]
     fn test_crl_builder_invalid_times() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let past = now - Duration::try_hours(1).unwrap();
 
         let builder = CrlBuilder::new()
@@ -652,7 +653,7 @@ mod tests {
 
         let tbs = CrlBuilder::new()
             .issuer(DistinguishedName::new_cn("OstrichPKI Delta CRL Test CA"))
-            .this_update(Utc::now())
+            .this_update(UtcDateTime::now())
             .next_update_hours(24)
             .crl_number(7)
             .delta_crl_indicator(5)
@@ -660,7 +661,7 @@ mod tests {
             .indirect_crl()
             .add_revoked(
                 vec![0x12, 0x34],
-                Utc::now(),
+                UtcDateTime::now(),
                 Some(RevocationReason::KeyCompromise),
             )
             .signature_algorithm(alg)

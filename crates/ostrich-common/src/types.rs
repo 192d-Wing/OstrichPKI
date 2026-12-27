@@ -1,7 +1,7 @@
 // RFC 5280: X.509 PKI Certificate and CRL Profile
 // NIST 800-53: IA-2 - User identification and authentication
 
-use chrono::{DateTime, Utc};
+use crate::time::{Duration, UtcDateTime};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -109,15 +109,15 @@ fn escape_rdn_value(value: &str) -> String {
 /// RFC 5280 §4.1.2.5 - Validity
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Validity {
-    pub not_before: DateTime<Utc>,
-    pub not_after: DateTime<Utc>,
+    pub not_before: UtcDateTime,
+    pub not_after: UtcDateTime,
 }
 
 impl Validity {
     /// Create a validity period starting now with the given duration in days
     pub fn days_from_now(days: u32) -> Self {
-        let not_before = Utc::now();
-        let not_after = not_before + chrono::Duration::days(days as i64);
+        let not_before = UtcDateTime::now();
+        let not_after = not_before + Duration::days(days as i64);
         Self {
             not_before,
             not_after,
@@ -126,18 +126,18 @@ impl Validity {
 
     /// Check if the validity period is currently valid
     pub fn is_valid(&self) -> bool {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         now >= self.not_before && now <= self.not_after
     }
 
     /// Check if the validity period has expired
     pub fn is_expired(&self) -> bool {
-        Utc::now() > self.not_after
+        UtcDateTime::now() > self.not_after
     }
 
     /// Check if the validity period is not yet valid
     pub fn is_not_yet_valid(&self) -> bool {
-        Utc::now() < self.not_before
+        UtcDateTime::now() < self.not_before
     }
 }
 

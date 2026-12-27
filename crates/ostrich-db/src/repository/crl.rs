@@ -20,7 +20,7 @@
 //! - AU-2: Auditable event support (CRL generation persisted)
 
 use crate::{DatabasePool, Error, Result, models::Crl};
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use uuid::Uuid;
 
 /// Repository for CRL operations
@@ -45,8 +45,8 @@ impl CrlRepository {
         &self,
         ca_id: Uuid,
         crl_number: i64,
-        this_update: DateTime<Utc>,
-        next_update: DateTime<Utc>,
+        this_update: UtcDateTime,
+        next_update: UtcDateTime,
         der_encoded: Vec<u8>,
         pem_encoded: String,
         is_delta: bool,

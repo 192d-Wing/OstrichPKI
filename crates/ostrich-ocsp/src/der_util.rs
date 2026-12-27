@@ -19,7 +19,7 @@
 //! - **SC-17**: PKI Certificates - standards-conformant status responses
 //! - **SI-10**: Information Input Validation - strict TLV parsing helpers
 
-use chrono::{DateTime, Datelike, Timelike, Utc};
+use ostrich_common::time::UtcDateTime;
 
 // Universal tags
 pub(crate) const TAG_INTEGER: u8 = 0x02;
@@ -112,7 +112,7 @@ pub(crate) fn unsigned_integer(magnitude: &[u8]) -> Vec<u8> {
 /// fractional seconds).
 ///
 /// NIAP PP-CA: FPT_STM.1 - reliable timestamps in OCSP responses.
-pub(crate) fn generalized_time(dt: &DateTime<Utc>) -> Vec<u8> {
+pub(crate) fn generalized_time(dt: &UtcDateTime) -> Vec<u8> {
     let s = format!(
         "{:04}{:02}{:02}{:02}{:02}{:02}Z",
         dt.year(),
@@ -169,7 +169,6 @@ pub(crate) fn read_tlv(input: &[u8]) -> Option<(u8, &[u8], &[u8])> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
     #[test]
     fn test_der_length_short_form() {
@@ -235,7 +234,7 @@ mod tests {
 
     #[test]
     fn test_generalized_time_format() {
-        let dt = Utc.with_ymd_and_hms(2026, 6, 10, 12, 34, 56).unwrap();
+        let dt = "2026-06-10T12:34:56Z".parse().unwrap();
         let encoded = generalized_time(&dt);
         assert_eq!(encoded[0], TAG_GENERALIZED_TIME);
         assert_eq!(encoded[1], 15);

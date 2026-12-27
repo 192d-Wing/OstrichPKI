@@ -2,7 +2,7 @@
 //!
 //! RFC 8555: Automatic Certificate Management Environment
 
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use serde_json::Value as JsonValue;
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -19,8 +19,8 @@ pub struct AcmeAccount {
     pub contact: Vec<String>,
     pub status: String,
     pub terms_of_service_agreed: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
+    pub updated_at: UtcDateTime,
 }
 
 /// ACME Order
@@ -33,14 +33,14 @@ pub struct AcmeOrder {
     pub account_id: Uuid,
     pub status: String,
     pub identifiers: JsonValue,
-    pub not_before: Option<DateTime<Utc>>,
-    pub not_after: Option<DateTime<Utc>>,
-    pub expires: DateTime<Utc>,
+    pub not_before: Option<UtcDateTime>,
+    pub not_after: Option<UtcDateTime>,
+    pub expires: UtcDateTime,
     pub certificate_id: Option<Uuid>,
     /// CSR submitted during finalize (RFC 8555 §7.4)
     pub csr_der: Option<Vec<u8>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
+    pub updated_at: UtcDateTime,
 }
 
 /// ACME Authorization
@@ -54,10 +54,10 @@ pub struct AcmeAuthorization {
     pub identifier_type: String,
     pub identifier_value: String,
     pub status: String,
-    pub expires: DateTime<Utc>,
+    pub expires: UtcDateTime,
     pub wildcard: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
+    pub updated_at: UtcDateTime,
 }
 
 /// ACME Challenge
@@ -71,10 +71,10 @@ pub struct AcmeChallenge {
     pub challenge_type: String,
     pub token: String,
     pub status: String,
-    pub validated_at: Option<DateTime<Utc>>,
+    pub validated_at: Option<UtcDateTime>,
     pub error_detail: Option<JsonValue>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
+    pub updated_at: UtcDateTime,
 }
 
 /// ACME Nonce
@@ -83,14 +83,14 @@ pub struct AcmeChallenge {
 #[derive(Debug, Clone, FromRow)]
 pub struct AcmeNonce {
     pub nonce: String,
-    pub created_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
+    pub expires_at: UtcDateTime,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Duration;
+    use ostrich_common::time::Duration;
 
     #[test]
     fn test_acme_account_structure() {
@@ -107,8 +107,8 @@ mod tests {
             contact: vec!["mailto:admin@example.com".to_string()],
             status: "valid".to_string(),
             terms_of_service_agreed: true,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: UtcDateTime::now(),
+            updated_at: UtcDateTime::now(),
         };
 
         assert_eq!(account.account_id, "account-12345");
@@ -119,7 +119,7 @@ mod tests {
 
     #[test]
     fn test_acme_order_structure() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let order = AcmeOrder {
             id: Uuid::new_v4(),
             order_id: "order-67890".to_string(),
@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn test_acme_order_with_certificate() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let cert_id = Uuid::new_v4();
         let order = AcmeOrder {
             id: Uuid::new_v4(),
@@ -170,7 +170,7 @@ mod tests {
 
     #[test]
     fn test_acme_authorization_structure() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let authz = AcmeAuthorization {
             id: Uuid::new_v4(),
             authorization_id: "authz-abc123".to_string(),
@@ -191,7 +191,7 @@ mod tests {
 
     #[test]
     fn test_acme_authorization_wildcard() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let authz = AcmeAuthorization {
             id: Uuid::new_v4(),
             authorization_id: "authz-wildcard".to_string(),
@@ -211,7 +211,7 @@ mod tests {
 
     #[test]
     fn test_acme_challenge_structure() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let challenge = AcmeChallenge {
             id: Uuid::new_v4(),
             challenge_id: "chall-xyz789".to_string(),
@@ -233,7 +233,7 @@ mod tests {
 
     #[test]
     fn test_acme_challenge_validated() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let challenge = AcmeChallenge {
             id: Uuid::new_v4(),
             challenge_id: "chall-valid".to_string(),
@@ -253,7 +253,7 @@ mod tests {
 
     #[test]
     fn test_acme_challenge_with_error() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let challenge = AcmeChallenge {
             id: Uuid::new_v4(),
             challenge_id: "chall-error".to_string(),
@@ -278,7 +278,7 @@ mod tests {
 
     #[test]
     fn test_acme_nonce_structure() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let nonce = AcmeNonce {
             nonce: "nonce-abc123xyz".to_string(),
             created_at: now,

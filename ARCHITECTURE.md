@@ -213,7 +213,7 @@ pkcs10 = "0.2"
 
 # Utilities
 serde = "1.0"
-chrono = "0.4"
+jiff = "1.1"                # only through ostrich_common::time
 uuid = "1.6"
 zeroize = "1.7"
 tracing = "0.1"

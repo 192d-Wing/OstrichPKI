@@ -35,7 +35,7 @@
 
 use crate::{DatabasePool, Error, Result, models::AuditEvent};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -75,7 +75,7 @@ pub const AUDIT_CHAIN_IDLE_TIMEOUT_MS: u32 = 7_000;
 pub struct AuditAppendTx {
     tx: sqlx::Transaction<'static, sqlx::Postgres>,
     previous_hash: Option<Vec<u8>>,
-    previous_timestamp: Option<DateTime<Utc>>,
+    previous_timestamp: Option<UtcDateTime>,
 }
 
 impl AuditAppendTx {
@@ -86,7 +86,7 @@ impl AuditAppendTx {
 
     /// Timestamp of the current chain head. Chain order is timestamp order,
     /// so a new record must be strictly later (FPT_STM.1 / AU-9(3)).
-    pub fn previous_timestamp(&self) -> Option<DateTime<Utc>> {
+    pub fn previous_timestamp(&self) -> Option<UtcDateTime> {
         self.previous_timestamp
     }
 
@@ -231,7 +231,7 @@ impl AuditRepository {
         let (previous_hash, previous_timestamp) = match head {
             Some(row) => (
                 Some(row.get::<Vec<u8>, _>("event_hash")),
-                Some(row.get::<DateTime<Utc>, _>("timestamp")),
+                Some(row.get::<UtcDateTime, _>("timestamp")),
             ),
             None => (None, None),
         };
@@ -555,8 +555,8 @@ impl AuditRepository {
     ///   (queries based on trusted timestamps)
     pub async fn find_by_time_range(
         &self,
-        start: DateTime<Utc>,
-        end: DateTime<Utc>,
+        start: UtcDateTime,
+        end: UtcDateTime,
         limit: Option<i64>,
         offset: Option<i64>,
     ) -> Result<Vec<AuditEvent>> {
@@ -639,8 +639,8 @@ impl AuditRepository {
         actor: Option<&str>,
         event_type: Option<&str>,
         outcome: Option<&str>,
-        start: Option<DateTime<Utc>>,
-        end: Option<DateTime<Utc>>,
+        start: Option<UtcDateTime>,
+        end: Option<UtcDateTime>,
         sort: Option<&str>,
         descending: bool,
         limit: i64,
@@ -789,5 +789,86 @@ impl super::Repository<AuditEvent> for AuditRepository {
             .map_err(|e| Error::Query(e.to_string()))?;
 
         Ok(result.get("count"))
+    }
+}
+
+#[cfg(test)]
+mod timestamp_contract_tests {
+    use super::*;
+
+    /// The verifier's digest for the same events as `ostrich-audit`'s
+    /// `timestamp_contract_tests` (the two implementations must agree with each
+    /// other and with records already stored). Literals recorded before the
+    /// RUSTSEC-2026-0543 library change: fix the code, never the literal.
+    ///
+    /// COMPLIANCE MAPPING:
+    /// - NIST 800-53: AU-9(3), AU-10, SA-11
+    /// - NIAP PP-CA: FAU_STG.4
+    #[test]
+    fn event_hash_vectors() {
+        let event = |id: u128, timestamp: &str, details, previous_hash| AuditEvent {
+            id: Uuid::from_u128(id),
+            event_type: "certificate_issuance".to_string(),
+            actor: "ca-admin".to_string(),
+            target: "cert:01".to_string(),
+            action: "issue".to_string(),
+            outcome: "success".to_string(),
+            details: Some(details),
+            ip_address: Some("192.0.2.1".to_string()),
+            user_agent: Some("curl/8".to_string()),
+            session_id: Some("sess-1".to_string()),
+            previous_hash,
+            event_hash: Vec::new(),
+            timestamp: timestamp.parse().expect(timestamp),
+            signature: None,
+            signing_key_id: None,
+        };
+        let details = serde_json::json!({"profile": "tls", "serial": 1});
+        for (timestamp, digest) in [
+            (
+                "2026-12-27T01:02:03Z",
+                "800155c347fe575bcc65978e93d957466cd08a6499513a0971b627f8fdabd9c0",
+            ),
+            (
+                "2026-12-27T01:02:03.120Z",
+                "87e6061b7fdd73f1852d4993d6795928887def09926085c3a3a80fb5d704373a",
+            ),
+            (
+                "2026-12-27T01:02:03.123456Z",
+                "a55de663487c6dc0b872725b0bc168354889afb99af97da3dab9e7759f1691e8",
+            ),
+            (
+                "2026-12-27T01:02:03.123450Z",
+                "491cc53fef16354e05a1f4c0b0a605737e8a735f2cd899ee66c47973821a3af3",
+            ),
+        ] {
+            let hash =
+                AuditRepository::compute_event_hash(&event(1, timestamp, details.clone(), None));
+            assert_eq!(hex::encode(hash), digest, "{timestamp}");
+        }
+
+        // Two-event chain.
+        let first = AuditRepository::compute_event_hash(&event(
+            1,
+            "2026-12-27T01:02:03.500Z",
+            details,
+            None,
+        ));
+        assert_eq!(
+            hex::encode(&first),
+            "b0c55cfebe0c53f061d2830cf9b58d671b8aafd0ae4e1615e2412f366f4a2d02"
+        );
+        let second = AuditRepository::compute_event_hash(&event(
+            2,
+            "2026-12-27T01:02:03.500001Z",
+            serde_json::json!({
+                "occurred_at": "2026-12-27T01:02:03.120000Z", "profile": "tls", "serial": 1
+            }),
+            Some(first),
+        ));
+        assert_eq!(
+            hex::encode(second),
+            "7fc650d7384c22a614cbd3aa0bae66d5d57ab9b9c02b31fb52c6c728e6e1c9b0"
+        );
     }
 }

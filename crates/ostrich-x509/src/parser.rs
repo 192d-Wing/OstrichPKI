@@ -4,6 +4,7 @@
 //! RFC 2986: PKCS#10 certification request syntax
 
 use crate::{Error, Result};
+use ostrich_common::time::UtcDateTime;
 use ostrich_crypto::{Algorithm, CryptoProvider};
 use std::sync::Arc;
 use x509_parser::prelude::*;
@@ -36,11 +37,11 @@ pub fn parse_certificate(der: &[u8]) -> Result<ParsedCertificate> {
 
     // Extract validity period
     let not_before = cert.validity().not_before.to_datetime().unix_timestamp();
-    let not_before = chrono::DateTime::from_timestamp(not_before, 0)
+    let not_before = UtcDateTime::from_timestamp(not_before, 0)
         .ok_or_else(|| Error::Parse("Invalid notBefore timestamp".to_string()))?;
 
     let not_after = cert.validity().not_after.to_datetime().unix_timestamp();
-    let not_after = chrono::DateTime::from_timestamp(not_after, 0)
+    let not_after = UtcDateTime::from_timestamp(not_after, 0)
         .ok_or_else(|| Error::Parse("Invalid notAfter timestamp".to_string()))?;
 
     // Extract public key (SubjectPublicKeyInfo) - already in DER format
@@ -1175,6 +1176,8 @@ fn map_signature_algorithm_oid(oid: &str) -> Result<Algorithm> {
 /// Parse a DER-encoded CRL
 ///
 /// RFC 5280 §5 - CRL format
+// POAM: POAM-2026-10-23-64 - stub: returns a current, empty CRL for any non-empty
+// input. Do not call it until it parses (RFC 5280 §5).
 pub fn parse_crl(der: &[u8]) -> Result<ParsedCrl> {
     if der.is_empty() {
         return Err(Error::Parse("Empty CRL data".to_string()));
@@ -1182,8 +1185,8 @@ pub fn parse_crl(der: &[u8]) -> Result<ParsedCrl> {
 
     Ok(ParsedCrl {
         issuer_dn: String::new(),
-        this_update: chrono::Utc::now(),
-        next_update: chrono::Utc::now(),
+        this_update: UtcDateTime::now(),
+        next_update: UtcDateTime::now(),
         revoked_certificates: Vec::new(),
         signature: Vec::new(),
         der_encoded: der.to_vec(),
@@ -1200,9 +1203,9 @@ pub struct ParsedCertificate {
     /// Issuer distinguished name
     pub issuer_dn: String,
     /// Not before time
-    pub not_before: chrono::DateTime<chrono::Utc>,
+    pub not_before: UtcDateTime,
     /// Not after time
-    pub not_after: chrono::DateTime<chrono::Utc>,
+    pub not_after: UtcDateTime,
     /// Public key (DER-encoded SubjectPublicKeyInfo)
     pub public_key: Vec<u8>,
     /// Signature
@@ -1253,9 +1256,9 @@ pub struct ParsedCrl {
     /// Issuer distinguished name
     pub issuer_dn: String,
     /// This update time
-    pub this_update: chrono::DateTime<chrono::Utc>,
+    pub this_update: UtcDateTime,
     /// Next update time
-    pub next_update: chrono::DateTime<chrono::Utc>,
+    pub next_update: UtcDateTime,
     /// Revoked certificates
     pub revoked_certificates: Vec<RevokedCertificate>,
     /// Signature
@@ -1270,7 +1273,7 @@ pub struct RevokedCertificate {
     /// Serial number of revoked certificate
     pub serial_number: Vec<u8>,
     /// Revocation time
-    pub revocation_time: chrono::DateTime<chrono::Utc>,
+    pub revocation_time: UtcDateTime,
     /// Revocation reason (optional)
     pub reason: Option<RevocationReason>,
 }

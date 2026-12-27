@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 use async_nats::jetstream;
-use chrono::{DateTime, Datelike, Utc, Weekday};
 use futures::StreamExt;
+use ostrich_common::time::{UtcDateTime, Weekday};
 
 use crate::contract::{
     EmailJob, NotifyMessage, STREAM_NAME, SUBJECT_EMAIL, SUBJECT_NOTIFY, period_key, send_weekdays,
@@ -77,7 +77,7 @@ async fn consume_loop(js: &jetstream::Context, pool: &Pool) -> Result<()> {
 }
 
 async fn evaluate(pool: &Pool, js: &jetstream::Context) -> Result<()> {
-    let now = Utc::now();
+    let now = UtcDateTime::now();
     let weekday = now.weekday();
 
     // 1. Newly-due schedules: claim the cadence window, then publish.
@@ -137,11 +137,17 @@ async fn publish_job(js: &jetstream::Context, job: &EmailJob) -> Result<()> {
 
 /// A schedule is due now if the certificate is within its notify window, not yet
 /// expired, today is a configured send-day, and it's at/after the send time.
-fn is_due(s: &Schedule, now: DateTime<Utc>, weekday: Weekday) -> bool {
+fn is_due(s: &Schedule, now: UtcDateTime, weekday: Weekday) -> bool {
     if s.valid_to <= now {
         return false; // already expired
     }
-    let window_start = s.valid_to - chrono::Duration::days(i64::from(s.notify_days_before));
+    // `notify_days_before` comes from a queue message: a window reaching before
+    // year -9999 is simply already open. NIST 800-53: SI-10
+    let window_start = s
+        .valid_to
+        .saturating_sub(ostrich_common::time::Duration::days(i64::from(
+            s.notify_days_before,
+        )));
     if now < window_start {
         return false; // not within notify_days_before yet
     }
@@ -149,4 +155,57 @@ fn is_due(s: &Schedule, now: DateTime<Utc>, weekday: Weekday) -> bool {
         return false; // not a send-day
     }
     now.time() >= s.notification_time
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn schedule(valid_to: &str, time: &str, days_before: i32) -> Schedule {
+        Schedule {
+            certificate: "CN=a".to_string(),
+            valid_to: valid_to.parse().unwrap(),
+            notification_emails: vec!["a@example.mil".to_string()],
+            frequency: "daily".to_string(),
+            notification_time: crate::contract::parse_time(time),
+            notification_days: Vec::new(),
+            subject: String::new(),
+            body: String::new(),
+            notify_days_before: days_before,
+        }
+    }
+
+    /// Expected values recorded before the RUSTSEC-2026-0543
+    /// library change: fix the code, never the value.
+    /// NIST 800-53: SI-10 (`notify_days_before` comes from a queue message)
+    #[test]
+    fn is_due_vectors() {
+        let now = "2026-12-27T09:00:00.500Z";
+        for (valid_to, time, days_before, due) in [
+            // Window opens exactly `days_before` * 86,400 s before expiry.
+            ("2027-01-26T09:00:00.500Z", "09:00", 30, true),
+            ("2027-01-26T09:00:00.501Z", "09:00", 30, false),
+            // Expired, or expiring right now.
+            ("2026-12-27T09:00:00.500Z", "09:00", 30, false),
+            ("2020-01-01T00:00:00Z", "09:00", 30, false),
+            // Time of day.
+            ("2027-01-01T00:00:00Z", "09:00:00", 30, true),
+            ("2027-01-01T00:00:00Z", "09:00:01", 30, false),
+            // Extreme but representable windows must not stop the scheduler.
+            ("2027-01-01T00:00:00Z", "09:00", 0, false),
+            ("2027-01-01T00:00:00Z", "09:00", -5_000_000, false),
+            ("2027-01-01T00:00:00Z", "09:00", 5_000_000, true),
+            ("9999-12-31T23:59:59Z", "09:00", 90, false),
+            ("9999-12-31T23:59:59Z", "09:00", 90_000_000, true),
+        ] {
+            let now: UtcDateTime = now.parse().unwrap();
+            assert_eq!(
+                is_due(&schedule(valid_to, time, days_before), now, now.weekday()),
+                due,
+                "{valid_to} {time} {days_before}"
+            );
+        }
+        let now: UtcDateTime = now.parse().unwrap();
+        assert_eq!(now.weekday(), Weekday::Sunday);
+    }
 }

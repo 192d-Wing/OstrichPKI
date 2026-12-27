@@ -6,7 +6,7 @@ use crate::{
     DatabasePool, Result,
     models::{AcmeAccount, AcmeAuthorization, AcmeChallenge, AcmeNonce, AcmeOrder},
 };
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use serde_json::Value as JsonValue;
 use uuid::Uuid;
 
@@ -39,7 +39,7 @@ impl AcmeRepository {
         tos_agreed: bool,
     ) -> Result<AcmeAccount> {
         let id = Uuid::new_v4();
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let account = sqlx::query_as::<_, AcmeAccount>(
             r#"
@@ -126,7 +126,7 @@ impl AcmeRepository {
         contact: Option<Vec<String>>,
         status: Option<&str>,
     ) -> Result<AcmeAccount> {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let mut query = String::from("UPDATE acme_accounts SET updated_at = $1");
         let mut param_num = 2;
@@ -173,12 +173,12 @@ impl AcmeRepository {
         account_id: Uuid,
         status: &str,
         identifiers: JsonValue,
-        not_before: Option<DateTime<Utc>>,
-        not_after: Option<DateTime<Utc>>,
-        expires: DateTime<Utc>,
+        not_before: Option<UtcDateTime>,
+        not_after: Option<UtcDateTime>,
+        expires: UtcDateTime,
     ) -> Result<AcmeOrder> {
         let id = Uuid::new_v4();
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let order = sqlx::query_as::<_, AcmeOrder>(
             r#"
@@ -230,7 +230,7 @@ impl AcmeRepository {
 
     /// Update order status
     pub async fn update_order_status(&self, order_id: Uuid, status: &str) -> Result<AcmeOrder> {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let order = sqlx::query_as::<_, AcmeOrder>(
             r#"
@@ -258,7 +258,7 @@ impl AcmeRepository {
         certificate_id: Uuid,
         csr_der: &[u8],
     ) -> Result<AcmeOrder> {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let order = sqlx::query_as::<_, AcmeOrder>(
             r#"
@@ -291,11 +291,11 @@ impl AcmeRepository {
         identifier_type: &str,
         identifier_value: &str,
         status: &str,
-        expires: DateTime<Utc>,
+        expires: UtcDateTime,
         wildcard: bool,
     ) -> Result<AcmeAuthorization> {
         let id = Uuid::new_v4();
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let authz = sqlx::query_as::<_, AcmeAuthorization>(
             r#"
@@ -359,7 +359,7 @@ impl AcmeRepository {
         authorization_id: &str,
         status: &str,
     ) -> Result<AcmeAuthorization> {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let authz = sqlx::query_as::<_, AcmeAuthorization>(
             r#"
@@ -392,7 +392,7 @@ impl AcmeRepository {
         status: &str,
     ) -> Result<AcmeChallenge> {
         let id = Uuid::new_v4();
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let challenge = sqlx::query_as::<_, AcmeChallenge>(
             r#"
@@ -450,10 +450,10 @@ impl AcmeRepository {
         &self,
         challenge_id: &str,
         status: &str,
-        validated_at: Option<DateTime<Utc>>,
+        validated_at: Option<UtcDateTime>,
         error_detail: Option<JsonValue>,
     ) -> Result<AcmeChallenge> {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let challenge = sqlx::query_as::<_, AcmeChallenge>(
             r#"
@@ -479,8 +479,8 @@ impl AcmeRepository {
     // =================
 
     /// Create a new nonce
-    pub async fn create_nonce(&self, nonce: &str, expires_at: DateTime<Utc>) -> Result<AcmeNonce> {
-        let now = Utc::now();
+    pub async fn create_nonce(&self, nonce: &str, expires_at: UtcDateTime) -> Result<AcmeNonce> {
+        let now = UtcDateTime::now();
 
         let nonce_record = sqlx::query_as::<_, AcmeNonce>(
             r#"

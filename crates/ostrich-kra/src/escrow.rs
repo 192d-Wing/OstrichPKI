@@ -36,8 +36,8 @@
 
 use crate::shamir::Share;
 use crate::{Error, Result, ShamirSecretSharing};
-use chrono::{DateTime, Utc};
 use ostrich_audit::{AuditEventBuilder, AuditSink, EventOutcome, EventType};
+use ostrich_common::time::UtcDateTime;
 use ostrich_crypto::CryptoProvider;
 use ostrich_db::DatabasePool;
 use serde::{Deserialize, Serialize};
@@ -97,7 +97,7 @@ pub struct EscrowedKey {
     pub threshold: usize,
 
     /// Escrow timestamp
-    pub escrowed_at: DateTime<Utc>,
+    pub escrowed_at: UtcDateTime,
 
     /// Escrowed by
     pub escrowed_by: String,
@@ -293,7 +293,7 @@ mod tests {
             encrypted_key: vec![1, 2, 3, 4, 5],
             num_shares: 5,
             threshold: 3,
-            escrowed_at: chrono::Utc::now(),
+            escrowed_at: UtcDateTime::now(),
             escrowed_by: "admin".to_string(),
             justification: "Test backup".to_string(),
         };

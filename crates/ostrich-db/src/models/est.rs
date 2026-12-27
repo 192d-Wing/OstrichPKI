@@ -2,7 +2,7 @@
 //!
 //! RFC 7030: Enrollment over Secure Transport
 
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use sqlx::FromRow;
 use uuid::Uuid;
 
@@ -19,8 +19,8 @@ pub struct EstEnrollment {
     pub status: String,
     /// Certificate profile used for this enrollment
     pub profile_name: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
+    pub updated_at: UtcDateTime,
 }
 
 /// EST Authorized Client
@@ -33,8 +33,8 @@ pub struct EstClient {
     pub client_certificate_der: Vec<u8>,
     pub authorized_profiles: Vec<Uuid>,
     pub active: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
+    pub updated_at: UtcDateTime,
 }
 
 #[cfg(test)]
@@ -43,7 +43,7 @@ mod tests {
 
     #[test]
     fn test_est_enrollment_structure() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let enrollment = EstEnrollment {
             id: Uuid::new_v4(),
             client_identifier: "client-device-001".to_string(),
@@ -65,7 +65,7 @@ mod tests {
 
     #[test]
     fn test_est_enrollment_completed() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let cert_id = Uuid::new_v4();
         let enrollment = EstEnrollment {
             id: Uuid::new_v4(),
@@ -86,7 +86,7 @@ mod tests {
 
     #[test]
     fn test_est_client_structure() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let profile1 = Uuid::new_v4();
         let profile2 = Uuid::new_v4();
         let client = EstClient {
@@ -108,7 +108,7 @@ mod tests {
 
     #[test]
     fn test_est_client_inactive() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let client = EstClient {
             id: Uuid::new_v4(),
             client_identifier: "revoked-device".to_string(),
@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn test_est_enrollment_types() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         // Test various enrollment types per RFC 7030
         for enrollment_type in &["simpleenroll", "simplereenroll", "serverkeygen", "fullcmc"] {

@@ -70,3 +70,6 @@ pub use error::{Error, Result};
 pub use mtls::{ClientCertExtractor, MtlsClientCert, validate_client};
 pub use rest::create_router;
 pub use serverkeygen::{ServerKeyGenMaterial, ServerKeyGenRequest, generate_key_pair_for_client};
+
+#[cfg(test)]
+mod timestamp_contract_tests;

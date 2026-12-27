@@ -14,8 +14,8 @@
 //! - NIAP PP-CA: FTA_SSL.1 (inactivity lock), FTA_SSL.3 (termination)
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as BASE64};
-use chrono::{DateTime, Duration, Utc};
 use ostrich_common::auth::Role;
+use ostrich_common::time::{Duration, UtcDateTime};
 use ostrich_common::util::random::secure_random_bytes;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -42,24 +42,24 @@ pub struct SessionData {
     pub cert_fingerprint: String,
     /// Whether the USG consent banner has been acknowledged this session.
     pub accepted_consent: bool,
-    pub created_at: DateTime<Utc>,
-    pub last_activity: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
+    pub last_activity: UtcDateTime,
+    pub expires_at: UtcDateTime,
     /// Whether the session has locked due to inactivity.
     pub locked: bool,
 }
 
 impl SessionData {
     pub fn is_expired(&self) -> bool {
-        Utc::now() > self.expires_at
+        UtcDateTime::now() > self.expires_at
     }
 
     pub fn should_lock(&self, inactivity_timeout: Duration) -> bool {
-        Utc::now() > self.last_activity + inactivity_timeout
+        UtcDateTime::now() > self.last_activity + inactivity_timeout
     }
 
     pub fn touch(&mut self) {
-        self.last_activity = Utc::now();
+        self.last_activity = UtcDateTime::now();
     }
 }
 
@@ -93,7 +93,7 @@ impl SessionManager {
         cert_fingerprint: String,
     ) -> (String, SessionData) {
         let token = Self::generate_token();
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let session = SessionData {
             id: Uuid::new_v4().to_string(),
             common_name,
@@ -268,5 +268,15 @@ mod tests {
         assert!(mgr.accept_consent(&token).await.is_none());
         let locked = mgr.validate_session(&token, true).await.unwrap();
         assert!(locked.locked);
+    }
+
+    /// Literals recorded before the RUSTSEC-2026-0543 library change:
+    /// fix the code, never the literal.
+    /// NIST 800-53: AU-8, SA-11
+    #[test]
+    fn session_json_is_unchanged() {
+        let json = r#"{"id":"s","common_name":"cn","subject_dn":"CN=cn","roles":[],"cert_fingerprint":"ab","accepted_consent":true,"created_at":"2026-12-27T01:02:03.123456789Z","last_activity":"2026-12-27T01:02:03.120Z","expires_at":"2026-12-27T09:02:03Z","locked":false}"#;
+        let session: SessionData = serde_json::from_str(json).unwrap();
+        assert_eq!(serde_json::to_string(&session).unwrap(), json);
     }
 }

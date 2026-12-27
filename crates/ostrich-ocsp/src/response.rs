@@ -32,7 +32,7 @@
 //! - **AU-10**: Non-repudiation - Digitally signed responses
 
 use crate::der_util;
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use serde::{Deserialize, Serialize};
 
 /// id-pkix-ocsp-basic (RFC 6960 §4.2.1)
@@ -91,7 +91,7 @@ pub enum CertStatus {
     Good,
     /// Certificate has been revoked
     Revoked {
-        revocation_time: DateTime<Utc>,
+        revocation_time: UtcDateTime,
         revocation_reason: Option<u8>,
     },
     /// Status is unknown
@@ -136,10 +136,10 @@ pub struct SingleResponse {
     pub cert_status: CertStatus,
 
     /// Time of this update
-    pub this_update: DateTime<Utc>,
+    pub this_update: UtcDateTime,
 
     /// Time of next update (optional)
-    pub next_update: Option<DateTime<Utc>>,
+    pub next_update: Option<UtcDateTime>,
 }
 
 /// OCSP Response
@@ -185,7 +185,7 @@ pub struct OcspResponse {
     pub signing_cert: Vec<u8>,
 
     /// Produced at time
-    pub produced_at: DateTime<Utc>,
+    pub produced_at: UtcDateTime,
 
     /// Nonce extnValue bytes echoed from the request (if present)
     pub nonce: Option<Vec<u8>>,
@@ -296,7 +296,7 @@ fn encode_single_response(resp: &SingleResponse) -> crate::Result<Vec<u8>> {
 /// - **SC-23**: Session Authenticity - nonce echo binds response to request
 pub(crate) fn encode_tbs_response_data(
     responder_name_der: &[u8],
-    produced_at: DateTime<Utc>,
+    produced_at: UtcDateTime,
     responses: &[SingleResponse],
     nonce: Option<&[u8]>,
 ) -> crate::Result<Vec<u8>> {
@@ -355,7 +355,7 @@ impl OcspResponse {
             signature,
             signature_algorithm,
             signing_cert,
-            produced_at: Utc::now(),
+            produced_at: UtcDateTime::now(),
             nonce,
         }
     }
@@ -374,7 +374,7 @@ impl OcspResponse {
             signature: Vec::new(),
             signature_algorithm: Vec::new(),
             signing_cert: Vec::new(),
-            produced_at: Utc::now(),
+            produced_at: UtcDateTime::now(),
             nonce: None,
         }
     }
@@ -467,7 +467,7 @@ impl ResponseStatus {
 mod tests {
     use super::*;
     use crate::der_util::read_tlv;
-    use chrono::Duration;
+    use ostrich_common::time::Duration;
 
     /// Test helper: SingleResponse with realistic CertID fields
     fn test_single_response(serial: Vec<u8>, status: CertStatus) -> SingleResponse {
@@ -477,7 +477,7 @@ mod tests {
             issuer_key_hash: vec![0x22; 32],
             hash_algorithm: "2.16.840.1.101.3.4.2.1".to_string(),
             cert_status: status,
-            this_update: Utc::now(),
+            this_update: UtcDateTime::now(),
             next_update: None,
         }
     }
@@ -500,7 +500,7 @@ mod tests {
 
     #[test]
     fn test_cert_status_revoked() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let status = CertStatus::Revoked {
             revocation_time: now,
             revocation_reason: Some(1),
@@ -529,7 +529,7 @@ mod tests {
 
     #[test]
     fn test_cert_status_choice_revoked_encoding() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let encoded = encode_cert_status(&CertStatus::Revoked {
             revocation_time: now,
             revocation_reason: Some(1), // keyCompromise
@@ -551,7 +551,7 @@ mod tests {
     #[test]
     fn test_cert_status_choice_revoked_without_reason() {
         let encoded = encode_cert_status(&CertStatus::Revoked {
-            revocation_time: Utc::now(),
+            revocation_time: UtcDateTime::now(),
             revocation_reason: None,
         });
         let (tag, content, _) = read_tlv(&encoded).unwrap();
@@ -641,7 +641,7 @@ mod tests {
 
         let tbs = encode_tbs_response_data(
             &name_der,
-            Utc::now(),
+            UtcDateTime::now(),
             std::slice::from_ref(&resp),
             Some(&nonce_extn_value),
         )
@@ -684,9 +684,13 @@ mod tests {
     fn test_tbs_response_data_no_nonce_no_extensions() {
         let name_der = vec![0x30, 0x00];
         let resp = test_single_response(vec![0x01], CertStatus::Good);
-        let tbs =
-            encode_tbs_response_data(&name_der, Utc::now(), std::slice::from_ref(&resp), None)
-                .unwrap();
+        let tbs = encode_tbs_response_data(
+            &name_der,
+            UtcDateTime::now(),
+            std::slice::from_ref(&resp),
+            None,
+        )
+        .unwrap();
         let (_, content, _) = read_tlv(&tbs).unwrap();
         let (_, _, after_rid) = read_tlv(content).unwrap();
         let (_, _, after_produced) = read_tlv(after_rid).unwrap();
@@ -701,9 +705,13 @@ mod tests {
     fn test_full_response_der_structure() {
         let name_der = vec![0x30, 0x00];
         let resp = test_single_response(vec![0x42], CertStatus::Good);
-        let tbs =
-            encode_tbs_response_data(&name_der, Utc::now(), std::slice::from_ref(&resp), None)
-                .unwrap();
+        let tbs = encode_tbs_response_data(
+            &name_der,
+            UtcDateTime::now(),
+            std::slice::from_ref(&resp),
+            None,
+        )
+        .unwrap();
 
         let fake_cert = vec![0x30, 0x03, 0x02, 0x01, 0x00]; // placeholder "certificate"
         // sha256WithRSAEncryption AlgorithmIdentifier: SEQUENCE { OID, NULL }
@@ -803,7 +811,7 @@ mod tests {
 
     #[test]
     fn test_single_response_structure() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let mut response = test_single_response(vec![0x01, 0x02, 0x03], CertStatus::Good);
         response.next_update = Some(now + Duration::hours(1));
 
@@ -820,7 +828,7 @@ mod tests {
 
     #[test]
     fn test_ocsp_response_successful() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let mut single_response = test_single_response(vec![0x01], CertStatus::Good);
         single_response.next_update = Some(now + Duration::hours(24));
 
@@ -879,7 +887,7 @@ mod tests {
 
         for (code, _name) in reasons {
             let status = CertStatus::Revoked {
-                revocation_time: Utc::now(),
+                revocation_time: UtcDateTime::now(),
                 revocation_reason: Some(code),
             };
             if let CertStatus::Revoked {
@@ -894,7 +902,7 @@ mod tests {
     #[test]
     fn test_cert_status_revoked_without_reason() {
         let status = CertStatus::Revoked {
-            revocation_time: Utc::now(),
+            revocation_time: UtcDateTime::now(),
             revocation_reason: None,
         };
         if let CertStatus::Revoked {
@@ -940,7 +948,7 @@ mod tests {
 
     #[test]
     fn test_multiple_responses() {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         let responses = vec![
             test_single_response(vec![0x01], CertStatus::Good),
             test_single_response(

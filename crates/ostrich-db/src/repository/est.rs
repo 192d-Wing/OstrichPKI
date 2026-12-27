@@ -6,7 +6,7 @@ use crate::{
     DatabasePool, Result,
     models::{EstClient, EstEnrollment},
 };
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use uuid::Uuid;
 
 /// A row of the EST enrollment-token inventory (operator review). The token
@@ -18,16 +18,16 @@ pub struct EstEnrollmentTokenRow {
     pub id: Uuid,
     pub identity: String,
     pub created_by: String,
-    pub created_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
-    pub used_at: Option<DateTime<Utc>>,
+    pub created_at: UtcDateTime,
+    pub expires_at: UtcDateTime,
+    pub used_at: Option<UtcDateTime>,
     pub used_by_cert: Option<Uuid>,
     /// Use budget the token was minted with (1 = single-use).
     pub max_uses: i32,
     /// Remaining uses; the token is live while this is > 0.
     pub uses_remaining: i32,
     /// When the token was administratively revoked (NULL = not revoked).
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<UtcDateTime>,
 }
 
 /// EST Repository
@@ -57,7 +57,7 @@ impl EstRepository {
         status: &str,
     ) -> Result<EstEnrollment> {
         let id = Uuid::new_v4();
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let enrollment = sqlx::query_as::<_, EstEnrollment>(
             r#"
@@ -141,7 +141,7 @@ impl EstRepository {
 
     /// Update enrollment status
     pub async fn update_enrollment_status(&self, id: Uuid, status: &str) -> Result<EstEnrollment> {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let enrollment = sqlx::query_as::<_, EstEnrollment>(
             r#"
@@ -169,7 +169,7 @@ impl EstRepository {
         certificate_id: Uuid,
         profile_name: &str,
     ) -> Result<EstEnrollment> {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let enrollment = sqlx::query_as::<_, EstEnrollment>(
             r#"
@@ -201,7 +201,7 @@ impl EstRepository {
         certificate_id: Uuid,
         profile_name: &str,
     ) -> Result<EstEnrollment> {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let enrollment = sqlx::query_as::<_, EstEnrollment>(
             r#"
@@ -305,7 +305,7 @@ impl EstRepository {
         identity: &str,
         profile: Option<&str>,
         created_by: &str,
-        expires_at: DateTime<Utc>,
+        expires_at: UtcDateTime,
         max_uses: i32,
     ) -> Result<()> {
         // A token starts with its full use budget remaining. `max_uses == 1`
@@ -337,8 +337,8 @@ impl EstRepository {
     pub async fn find_live_enrollment_token(
         &self,
         token_hash: &[u8],
-    ) -> Result<Option<(Uuid, String, DateTime<Utc>)>> {
-        let row: Option<(Uuid, String, DateTime<Utc>)> = sqlx::query_as(
+    ) -> Result<Option<(Uuid, String, UtcDateTime)>> {
+        let row: Option<(Uuid, String, UtcDateTime)> = sqlx::query_as(
             r#"
             SELECT id, identity, expires_at
             FROM est_enrollment_tokens
@@ -523,7 +523,7 @@ impl EstRepository {
         active: bool,
     ) -> Result<EstClient> {
         let id = Uuid::new_v4();
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let client = sqlx::query_as::<_, EstClient>(
             r#"
@@ -584,7 +584,7 @@ impl EstRepository {
         client_identifier: &str,
         active: bool,
     ) -> Result<EstClient> {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
 
         let client = sqlx::query_as::<_, EstClient>(
             r#"

@@ -37,6 +37,7 @@ use ostrich_common::auth::{
     AuthLayer, AuthUser, AuthzLayer, Permission, RbacPolicy, Role, TrustedProxyAuthLayer,
     TrustedProxyConfig, any_role_has_permission,
 };
+use ostrich_common::time::UtcDateTime;
 use ostrich_common::types::DistinguishedName;
 use ostrich_db::DatabasePool;
 use ostrich_db::models::Certificate;
@@ -581,7 +582,7 @@ async fn issue_certificate(
 ///
 /// RFC 5280 §5: a certificate is "revoked" once it appears on the CRL;
 /// otherwise its temporal validity (§4.1.2.5) determines active/expired/pending.
-fn cert_status_str(cert: &Certificate, now: chrono::DateTime<chrono::Utc>) -> &'static str {
+fn cert_status_str(cert: &Certificate, now: UtcDateTime) -> &'static str {
     if cert.revoked {
         "revoked"
     } else if cert.not_after < now {
@@ -885,7 +886,7 @@ async fn list_certificates(
     let page = query.page.unwrap_or(1).max(1);
     let page_size = query.page_size.unwrap_or(50).clamp(1, 1000);
     let offset = i64::from(page - 1) * i64::from(page_size);
-    let now = chrono::Utc::now();
+    let now = UtcDateTime::now();
 
     // Status defaults to "all"; lowercased so it matches cert_status_str output.
     let status = query
@@ -1059,7 +1060,7 @@ async fn get_fqdn_record(
 ) -> Result<Json<FqdnRecordDto>> {
     let fqdn = fqdn.trim().to_lowercase();
     let repo = FqdnRepository::new(state.db_pool.clone());
-    let now = chrono::Utc::now();
+    let now = UtcDateTime::now();
 
     // Certs are newest-first; the oldest (history start) is last in the vec.
     let scope = certificate_requestor_scope(&user);
@@ -1136,7 +1137,7 @@ async fn get_fqdn_est_tokens(
 ) -> Result<Json<FqdnEstTokensDto>> {
     let fqdn = fqdn.trim().to_lowercase();
     let repo = EstRepository::new(state.db_pool.clone());
-    let now = chrono::Utc::now();
+    let now = UtcDateTime::now();
 
     let rows = repo
         .list_enrollment_tokens_for_identity(&fqdn, certificate_requestor_scope(&user), 200)
@@ -1288,9 +1289,8 @@ async fn list_audit_events(
     let page_size = q.page_size.unwrap_or(50).clamp(1, 1000);
     let offset = i64::from(page - 1) * i64::from(page_size);
 
-    let parse_ts = |s: &str| -> Result<chrono::DateTime<chrono::Utc>> {
-        chrono::DateTime::parse_from_rfc3339(s)
-            .map(|d| d.with_timezone(&chrono::Utc))
+    let parse_ts = |s: &str| -> Result<UtcDateTime> {
+        UtcDateTime::parse_from_rfc3339(s)
             .map_err(|_| Error::InvalidRequest(format!("invalid RFC3339 timestamp: {s}")))
     };
     let norm = |o: Option<String>| o.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
@@ -1403,7 +1403,7 @@ async fn verify_audit_chain(
         intact,
         total_records: total.max(0) as u64,
         signed_records: signed.max(0) as u64,
-        verified_at: chrono::Utc::now().to_rfc3339(),
+        verified_at: UtcDateTime::now().to_rfc3339(),
     };
     {
         let mut guard = state
@@ -1461,7 +1461,7 @@ async fn get_certificate(
         });
     }
 
-    let now = chrono::Utc::now();
+    let now = UtcDateTime::now();
     // Rich X.509 detail (key alg/size, fingerprints, EKU, AKI/SKI, extension
     // inventory, …). Best-effort: an unparseable cert yields the DB fields only.
     let desc = ostrich_x509::parser::describe_certificate(&cert.der_encoded).ok();
@@ -1641,7 +1641,7 @@ async fn revoke_certificate(
 
     Ok(Json(RevokeCertificateResponse {
         success: true,
-        revocation_time: chrono::Utc::now().to_rfc3339(),
+        revocation_time: UtcDateTime::now().to_rfc3339(),
     }))
 }
 
@@ -2554,7 +2554,7 @@ async fn bulk_enroll(
     // crash mid-batch leaves a non-terminal job rather than nothing.
     let job_id = uuid::Uuid::new_v4();
     let bulk_identifier = format!("BULK-{}", job_id.simple().to_string()[..12].to_uppercase());
-    let now = chrono::Utc::now();
+    let now = UtcDateTime::now();
     let job = BulkEnrollmentJobRecord {
         id: job_id,
         bulk_identifier: bulk_identifier.clone(),
@@ -2591,7 +2591,7 @@ async fn bulk_enroll(
             request_id: None,
             certificate_id: None,
             error: None,
-            created_at: chrono::Utc::now(),
+            created_at: UtcDateTime::now(),
         };
 
         match validate_csr_entry(&bytes) {
@@ -2678,7 +2678,7 @@ async fn bulk_enroll(
         status: "completed".to_string(),
         succeeded_count: succeeded,
         failed_count: failed,
-        completed_at: Some(chrono::Utc::now()),
+        completed_at: Some(UtcDateTime::now()),
         ..job
     };
     Ok(Json(BulkJobDetailDto {
@@ -2991,7 +2991,7 @@ async fn create_namespace(
         allow: req.allow.unwrap_or(true),
         description,
         created_by: user.username.clone(),
-        created_at: chrono::Utc::now(),
+        created_at: UtcDateTime::now(),
     };
 
     let repo = ostrich_db::repository::NamespaceRepository::new(state.db_pool.as_ref().clone());

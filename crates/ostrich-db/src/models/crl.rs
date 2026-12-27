@@ -13,7 +13,7 @@
 //! - SC-17: PKI certificate status (CRL)
 //! - AU-2: Audit/record CRL generation artifacts
 
-use chrono::{DateTime, Utc};
+use ostrich_common::time::UtcDateTime;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -39,12 +39,12 @@ pub struct Crl {
     /// thisUpdate time
     ///
     /// RFC 5280 §5.1.2.4
-    pub this_update: DateTime<Utc>,
+    pub this_update: UtcDateTime,
 
     /// nextUpdate time
     ///
     /// RFC 5280 §5.1.2.5
-    pub next_update: DateTime<Utc>,
+    pub next_update: UtcDateTime,
 
     /// DER-encoded signed CRL
     pub der_encoded: Vec<u8>,
@@ -60,5 +60,5 @@ pub struct Crl {
     pub base_crl_number: Option<i64>,
 
     /// Record creation timestamp
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
 }

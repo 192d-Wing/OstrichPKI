@@ -2015,9 +2015,9 @@ struct SuppressedSummary {
     /// Records suppressed in the window.
     count: u64,
     /// Wall-clock start of the window (AU-8 time source of the host).
-    window_start: chrono::DateTime<chrono::Utc>,
+    window_start: crate::time::UtcDateTime,
     /// Wall-clock time the window was closed for this summary.
-    window_end: chrono::DateTime<chrono::Utc>,
+    window_end: crate::time::UtcDateTime,
     /// Distinct [`source_key`]s among the suppressed events (lower bound when
     /// `distinct_sources_capped`).
     distinct_sources: usize,
@@ -2042,7 +2042,7 @@ struct AuditRateLimiter {
     max: u32,
     window: Duration,
     window_start: Instant,
-    window_start_wall: chrono::DateTime<chrono::Utc>,
+    window_start_wall: crate::time::UtcDateTime,
     recorded: u32,
     suppressed: u64,
     suppressed_sources: HashSet<IpAddr>,
@@ -2055,7 +2055,7 @@ impl AuditRateLimiter {
             max,
             window,
             window_start: now,
-            window_start_wall: chrono::Utc::now(),
+            window_start_wall: crate::time::UtcDateTime::now(),
             recorded: 0,
             suppressed: 0,
             suppressed_sources: HashSet::new(),
@@ -2071,7 +2071,7 @@ impl AuditRateLimiter {
         }
         let flushed = self.take_suppressed();
         self.window_start = now;
-        self.window_start_wall = chrono::Utc::now();
+        self.window_start_wall = crate::time::UtcDateTime::now();
         self.recorded = 0;
         flushed
     }
@@ -2085,7 +2085,7 @@ impl AuditRateLimiter {
         if count == 0 {
             return None;
         }
-        let window_end = chrono::Utc::now();
+        let window_end = crate::time::UtcDateTime::now();
         let window_start = std::mem::replace(&mut self.window_start_wall, window_end);
         Some(SuppressedSummary {
             count,

@@ -92,15 +92,15 @@ pub fn get_key_usage(cert: &ParsedCertificate) -> Result<Option<KeyUsage>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
+    use ostrich_common::time::UtcDateTime;
 
     fn create_test_cert() -> ParsedCertificate {
         ParsedCertificate {
             serial_number: vec![0x01],
             subject_dn: "CN=Test".to_string(),
             issuer_dn: "CN=Issuer".to_string(),
-            not_before: Utc::now(),
-            not_after: Utc::now(),
+            not_before: UtcDateTime::now(),
+            not_after: UtcDateTime::now(),
             public_key: vec![0x30, 0x82],
             signature: vec![0x00, 0x01],
             signature_algorithm: "1.2.840.10045.4.3.2".to_string(),

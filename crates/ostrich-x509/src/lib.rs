@@ -35,3 +35,6 @@ pub use error::{Error, Result};
 pub use parser::{parse_certificate, parse_crl, parse_csr};
 pub use profile::{CertificateProfile, ExtendedKeyUsage, ProfileType};
 pub use secure_defaults::{SecureDefaults, SecurityAttribute};
+
+#[cfg(test)]
+mod timestamp_contract_tests;

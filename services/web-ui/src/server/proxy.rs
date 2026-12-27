@@ -863,7 +863,7 @@ mod tests {
     }
 
     fn qa_session(backend_token: &str) -> crate::server::auth::SessionData {
-        let now = chrono::Utc::now();
+        let now = ostrich_common::time::UtcDateTime::now();
         crate::server::auth::SessionData {
             id: "qa-session-id".to_owned(),
             user_subject: "qa-admin@example.test".to_owned(),
@@ -872,7 +872,7 @@ mod tests {
             roles: vec!["admin".to_owned()],
             created_at: now,
             last_activity: now,
-            expires_at: now + chrono::Duration::minutes(15),
+            expires_at: now + ostrich_common::time::Duration::minutes(15),
             locked: false,
             backend_token: Some(backend_token.to_owned()),
         }

@@ -12,7 +12,7 @@
 //! - IA-4: Identifier Management
 //! - AC-2: Account Management
 
-use chrono::{DateTime, Utc};
+use crate::time::UtcDateTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -114,7 +114,7 @@ pub struct AuthenticatedUser {
     pub auth_method: AuthMethod,
 
     /// Timestamp when authentication occurred
-    pub authenticated_at: DateTime<Utc>,
+    pub authenticated_at: UtcDateTime,
 
     /// Session token (if session-based auth)
     pub session_token: Option<String>,
@@ -136,7 +136,7 @@ impl AuthenticatedUser {
             email: None,
             roles,
             auth_method,
-            authenticated_at: Utc::now(),
+            authenticated_at: UtcDateTime::now(),
             session_token: None,
             certificate_subject: None,
             source_ip: None,
@@ -290,16 +290,16 @@ pub struct UserAccount {
     pub status: AccountStatus,
 
     /// Account creation timestamp
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcDateTime,
 
     /// Last modification timestamp
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcDateTime,
 
     /// Last successful login
-    pub last_login_at: Option<DateTime<Utc>>,
+    pub last_login_at: Option<UtcDateTime>,
 
     /// Account locked until (if locked)
-    pub locked_until: Option<DateTime<Utc>>,
+    pub locked_until: Option<UtcDateTime>,
 
     /// Failed login attempt count (since last success)
     pub failed_attempts: u32,
@@ -308,7 +308,7 @@ pub struct UserAccount {
 impl UserAccount {
     /// Create a new user account
     pub fn new(username: impl Into<String>, roles: Vec<Role>) -> Self {
-        let now = Utc::now();
+        let now = UtcDateTime::now();
         Self {
             id: UserId::new(),
             username: username.into(),
@@ -335,14 +335,14 @@ impl UserAccount {
         if self.status == AccountStatus::Locked {
             return self
                 .locked_until
-                .map(|until| Utc::now() < until)
+                .map(|until| UtcDateTime::now() < until)
                 .unwrap_or(true);
         }
         // Temporary lock: a failed-attempt threshold sets locked_until while the
         // account stays 'active'. Enforce it here so the timed lock is honored
         // (persisted in the DB), not just by an in-memory tracker.
         self.locked_until
-            .map(|until| Utc::now() < until)
+            .map(|until| UtcDateTime::now() < until)
             .unwrap_or(false)
     }
 
@@ -385,7 +385,7 @@ mod tests {
         assert!(account.can_authenticate());
 
         account.status = AccountStatus::Locked;
-        account.locked_until = Some(Utc::now() + chrono::Duration::hours(1));
+        account.locked_until = Some(UtcDateTime::now() + crate::time::Duration::hours(1));
         assert!(!account.can_authenticate());
         assert!(account.is_locked());
     }
@@ -394,7 +394,7 @@ mod tests {
     fn test_account_lock_expired() {
         let mut account = UserAccount::new("testuser", vec![Role::OperationsStaff]);
         account.status = AccountStatus::Locked;
-        account.locked_until = Some(Utc::now() - chrono::Duration::hours(1));
+        account.locked_until = Some(UtcDateTime::now() - crate::time::Duration::hours(1));
         // Lock has expired, is_locked returns false
         assert!(!account.is_locked());
     }
