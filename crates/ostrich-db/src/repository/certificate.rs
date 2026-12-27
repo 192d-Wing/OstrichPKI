@@ -35,6 +35,25 @@ impl CertificateRepository {
         Self { pool }
     }
 
+    /// Ids of the certificates issued for `requestor`'s request `request_id`.
+    ///
+    /// NIAP PP-CA: FDP_CER_EXT.2 - certificate to request linkage
+    pub async fn find_ids_by_request(
+        &self,
+        request_id: Uuid,
+        requestor: &str,
+    ) -> Result<Vec<Uuid>> {
+        let ids = sqlx::query_scalar(
+            "SELECT id FROM certificates WHERE request_id = $1 AND requestor = $2",
+        )
+        .bind(request_id)
+        .bind(requestor)
+        .fetch_all(self.pool.pool())
+        .await?;
+
+        Ok(ids)
+    }
+
     /// Find certificate by ID
     pub async fn find_by_id(&self, id: Uuid) -> Result<Option<Certificate>> {
         let cert = sqlx::query_as::<_, Certificate>(

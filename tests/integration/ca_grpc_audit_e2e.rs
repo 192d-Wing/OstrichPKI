@@ -367,6 +367,7 @@ async fn build_ca(pool: &DatabasePool, env: &LiveEnv) -> (CertificateAuthority, 
 
 /// One ACME account talking JWS to a real `ostrich_acme` router over HTTP.
 struct AcmeSession {
+    state: ostrich_acme::rest::AcmeState,
     http: reqwest::Client,
     base: String,
     jwk: fixtures::TestJwk,
@@ -382,15 +383,17 @@ impl AcmeSession {
         let ca = ostrich_acme::AcmeCaClient::new(ca, pool.clone())
             .await
             .expect("ACME CA client");
-        let router = ostrich_acme::rest::create_router(ostrich_acme::rest::AcmeState::new(
+        let state = ostrich_acme::rest::AcmeState::new(
             pool.clone(),
             Arc::from(CryptoProviderFactory::create_software_provider()),
             Arc::new(DatabaseAuditSink::new(pool.clone())),
             base.clone(),
             Some(Arc::new(ca)),
-        ));
+        );
+        let router = ostrich_acme::rest::create_router(state.clone());
         tokio::spawn(async move { axum::serve(listener, router).await.expect("serve ACME") });
         let mut session = Self {
+            state,
             http: reqwest::Client::new(),
             base,
             jwk: fixtures::TestJwk::generate(),
@@ -405,6 +408,12 @@ impl AcmeSession {
         assert_eq!(status, 201, "new-account");
         session.kid = location;
         session
+    }
+
+    async fn recover(&self) -> usize {
+        ostrich_acme::rest::recover_interrupted_orders(&self.state)
+            .await
+            .expect("recover orders")
     }
 
     /// POST a signed payload; returns status, body and Location.
@@ -563,7 +572,100 @@ async fn acme_order_validity_is_honoured(pool: &DatabasePool, ca: GrpcClientConf
             .expect("claim order");
         assert_eq!(order.is_some(), claimed, "one claim per ready order");
     }
-    repo.update_order_status(row.id, "valid")
+
+    // Issuance interrupted by a restart (POAM-2026-10-23-68): an old
+    // "processing" order is closed and audited once; a recent one, such as
+    // this one still is, is left alone.
+    assert_eq!(acme.recover().await, 0, "issuance may still be running");
+    let age = async |id: uuid::Uuid| {
+        sqlx::query(
+            "UPDATE acme_orders SET updated_at = updated_at - interval '11 min' WHERE id = $1",
+        )
+        .bind(id)
+        .execute(pool.pool())
+        .await
+        .expect("age order");
+    };
+    age(row.id).await;
+    let rename = async |from: &str, to: &str| {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "ALTER TABLE {from} RENAME TO {to}"
+        )))
+        .execute(pool.pool())
+        .await
+        .expect("rename");
+    };
+    // An order that cannot be audited is not closed.
+    rename("audit_events", "audit_events_away").await;
+    let unaudited = ostrich_acme::rest::recover_interrupted_orders(&acme.state).await;
+    rename("audit_events_away", "audit_events").await;
+    assert!(unaudited.is_err(), "{unaudited:?}");
+
+    let (first, second) = tokio::join!(acme.recover(), acme.recover());
+    assert_eq!(first + second, 1, "closed once");
+    let status = async |id: &str| {
+        let order = repo.find_order_by_id(id).await.expect("find order");
+        order.expect("order row").status
+    };
+    assert_eq!(status(&id).await, "invalid");
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_events WHERE target = $1 AND action = 'finalize_order' \
+         AND details->>'reason' = 'issuance_interrupted' AND details->>'ca_request_id' = $2",
+    )
+    .bind(format!("acme:order:{id}"))
+    .bind(row.id.to_string())
+    .fetch_one(pool.pool())
+    .await
+    .expect("audit records");
+    assert_eq!(audited, 1);
+
+    // An answer that arrives after that does not reopen the order.
+    let issued: uuid::Uuid = sqlx::query_scalar("SELECT id FROM certificates LIMIT 1")
+        .fetch_one(pool.pool())
+        .await
+        .expect("a certificate");
+    assert!(repo.complete_order(row.id, issued, &[]).await.is_err());
+    assert_eq!(status(&id).await, "invalid");
+
+    // Up to 0.17.0 the certificate was stored before the status: that order
+    // did succeed.
+    sqlx::query("UPDATE acme_orders SET status = 'processing', certificate_id = $1 WHERE id = $2")
+        .bind(issued)
+        .bind(row.id)
+        .execute(pool.pool())
+        .await
+        .expect("order of an older version");
+    age(row.id).await;
+    assert_eq!(acme.recover().await, 1);
+    assert_eq!(status(&id).await, "valid");
+
+    // Interrupted after the CA issued: the audit record names the certificate.
+    let (undelivered, certificate, id): (uuid::Uuid, uuid::Uuid, String) = sqlx::query_as(
+        "SELECT o.id, c.id, o.order_id FROM acme_orders o JOIN certificates c ON c.request_id = o.id",
+    )
+    .fetch_one(pool.pool())
+    .await
+    .expect("the order that was issued");
+    sqlx::query(
+        "UPDATE acme_orders SET status = 'processing', certificate_id = NULL WHERE id = $1",
+    )
+    .bind(undelivered)
+    .execute(pool.pool())
+    .await
+    .expect("interrupt");
+    age(undelivered).await;
+    assert_eq!(acme.recover().await, 1);
+    assert_eq!(status(&id).await, "invalid");
+    let named: serde_json::Value = sqlx::query_scalar(
+        "SELECT details->'issued_certificate_ids' FROM audit_events \
+         WHERE target = $1 AND details->>'reason' = 'issuance_interrupted'",
+    )
+    .bind(format!("acme:order:{id}"))
+    .fetch_one(pool.pool())
+    .await
+    .expect("audit record");
+    assert_eq!(named, serde_json::json!([certificate]));
+    repo.update_order_status(undelivered, "valid")
         .await
         .expect("reset");
 

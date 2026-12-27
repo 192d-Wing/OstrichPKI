@@ -263,13 +263,12 @@ impl AcmeRepository {
         let order = sqlx::query_as::<_, AcmeOrder>(
             r#"
             UPDATE acme_orders
-            SET status = $1, updated_at = $2
-            WHERE id = $3 AND status = $4
+            SET status = $1, updated_at = now()
+            WHERE id = $2 AND status = $3
             RETURNING *
             "#,
         )
         .bind(to)
-        .bind(UtcDateTime::now())
         .bind(order_id)
         .bind(from)
         .fetch_optional(self.pool.pool())
@@ -278,8 +277,51 @@ impl AcmeRepository {
         Ok(order)
     }
 
-    /// Complete an order: store its certificate and CSR and make it `valid`,
-    /// in one statement so that no other status ever carries a certificate.
+    /// Lock the oldest order that has been `processing` for at least
+    /// `min_age_secs`, by the database's clock. Other callers skip it until the
+    /// transaction ends; pass that to [`Self::close_locked_order`].
+    pub async fn lock_stale_processing_order(
+        &self,
+        min_age_secs: i64,
+    ) -> Result<Option<(sqlx::Transaction<'static, sqlx::Postgres>, AcmeOrder)>> {
+        let mut tx = self.pool.pool().begin().await?;
+        let order = sqlx::query_as::<_, AcmeOrder>(
+            r#"
+            SELECT * FROM acme_orders
+            WHERE status = 'processing'
+              AND updated_at < now() - make_interval(secs => $1::double precision)
+            ORDER BY updated_at
+            LIMIT 1
+            FOR UPDATE SKIP LOCKED
+            "#,
+        )
+        .bind(min_age_secs)
+        .fetch_optional(&mut *tx)
+        .await?;
+
+        Ok(order.map(|order| (tx, order)))
+    }
+
+    /// Set the final status of an order locked by
+    /// [`Self::lock_stale_processing_order`].
+    pub async fn close_locked_order(
+        &self,
+        mut tx: sqlx::Transaction<'static, sqlx::Postgres>,
+        order_id: Uuid,
+        status: &str,
+    ) -> Result<()> {
+        sqlx::query("UPDATE acme_orders SET status = $1, updated_at = now() WHERE id = $2")
+            .bind(status)
+            .bind(order_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Complete a `processing` order: store its certificate and CSR and make it
+    /// `valid`, in one statement so that no other status ever carries a
+    /// certificate. An error if the order is no longer `processing`.
     ///
     /// RFC 8555 §7.4 - Finalize order with CSR and resulting certificate
     pub async fn complete_order(
@@ -294,7 +336,7 @@ impl AcmeRepository {
             r#"
             UPDATE acme_orders
             SET certificate_id = $1, csr_der = $2, updated_at = $3, status = 'valid'
-            WHERE id = $4
+            WHERE id = $4 AND status = 'processing'
             RETURNING *
             "#,
         )

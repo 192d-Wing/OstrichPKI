@@ -990,9 +990,11 @@ fn finalize_refusal_audit_event(
 }
 
 /// Record an audit event, logging (not failing the request) if the sink
-/// errors; matches the challenge-validation audit path.
-async fn record_audit(sink: &dyn AuditSink, event: &mut ostrich_audit::AuditEvent) {
-    if let Err(e) = sink.record(event).await {
+/// errors; matches the challenge-validation audit path. Returns whether it was
+/// recorded.
+async fn record_audit(sink: &dyn AuditSink, event: &mut ostrich_audit::AuditEvent) -> bool {
+    let result = sink.record(event).await;
+    if let Err(e) = &result {
         tracing::error!(
             action = %event.action,
             target = %event.target,
@@ -1000,6 +1002,7 @@ async fn record_audit(sink: &dyn AuditSink, event: &mut ostrich_audit::AuditEven
             "failed to record ACME audit event"
         );
     }
+    result.is_ok()
 }
 
 /// Update account (RFC 8555 §7.3.2)
@@ -1612,6 +1615,101 @@ fn check_order_finalizable(
     Ok(())
 }
 
+/// How long an order may stay `processing` before its issuance counts as
+/// interrupted: no issuance can still be running.
+const INTERRUPTED_AFTER_SECS: i64 = 2 * crate::ca_integration::ISSUANCE_TIMEOUT.as_secs() as i64;
+
+/// How often [`run_order_recovery`] looks for interrupted orders, and how many
+/// it closes at a time, so that a backlog does not hold up issuance.
+const RECOVERY_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
+const RECOVERY_BATCH: usize = 100;
+
+/// Close orders whose issuance was interrupted, for example because
+/// acme-server stopped, and return how many. Such an order becomes `invalid`,
+/// so that the client can stop polling and place a new one. (Versions up to
+/// 0.17.0 stored the certificate before the status: with a certificate the
+/// order did succeed and becomes `valid`.)
+///
+/// Each order is audited before it is closed. If either step fails it stays
+/// `processing` for the next run, so a record can be repeated but not lost.
+///
+// COMPLIANCE MAPPING:
+// - NIST 800-53: SI-17, CP-10 - a restart leaves no order undecided
+// - NIST 800-53: AU-2, AU-12 - every order closed as failed is audited
+// - NIAP PP-CA: FAU_GEN.1, FDP_CER_EXT.1, FDP_CER_EXT.2
+// - RFC 8555 §7.1.6 - processing -> invalid / valid
+pub async fn recover_interrupted_orders(state: &AcmeState) -> Result<usize> {
+    let repo = ostrich_db::repository::AcmeRepository::new(state.db_pool.clone());
+    let certificates = ostrich_db::repository::CertificateRepository::new(state.db_pool.clone());
+    for closed in 0..RECOVERY_BATCH {
+        let Some((tx, order)) = repo
+            .lock_stale_processing_order(INTERRUPTED_AFTER_SECS)
+            .await?
+        else {
+            return Ok(closed);
+        };
+        let status = if order.certificate_id.is_some() {
+            "valid"
+        } else {
+            let requestor = crate::ca_integration::ca_requestor(&order.account_id.to_string());
+            let issued = certificates
+                .find_ids_by_request(order.id, &requestor)
+                .await?;
+            let mut event = interrupted_order_audit_event(&order, &issued);
+            state
+                .audit_sink
+                .record(&mut event)
+                .await
+                .map_err(|e| Error::ServerInternal(format!("audit record failed: {e}")))?;
+            "invalid"
+        };
+        tracing::warn!(
+            order_id = %order.order_id,
+            ca_request_id = %order.id,
+            status,
+            "closing an order whose issuance was interrupted"
+        );
+        repo.close_locked_order(tx, order.id, status).await?;
+    }
+    Ok(RECOVERY_BATCH)
+}
+
+/// Audit event for an order closed as failed by [`recover_interrupted_orders`]:
+/// that of any other failed issuance plus `reason` `issuance_interrupted` and
+/// `issued_certificate_ids`, the certificates the CA has issued for the order.
+/// They were never delivered and should be revoked.
+///
+/// NIST 800-53: AU-3; NIAP PP-CA: FAU_GEN.1
+fn interrupted_order_audit_event(
+    order: &ostrich_db::models::AcmeOrder,
+    issued: &[Uuid],
+) -> ostrich_audit::AuditEvent {
+    let mut event = finalize_refusal_audit_event(
+        &order.account_id.to_string(),
+        &order.order_id,
+        &Error::ServerInternal("issuance interrupted".to_string()),
+        Some(order.id),
+    );
+    if let Some(details) = event.details.as_mut() {
+        details["reason"] = "issuance_interrupted".into();
+        details["issued_certificate_ids"] = issued.iter().map(Uuid::to_string).collect();
+    }
+    event
+}
+
+/// Run [`recover_interrupted_orders`] now and then every minute, forever.
+/// Safe with several replicas: an order one of them works on is locked.
+pub async fn run_order_recovery(state: AcmeState) {
+    let mut ticker = tokio::time::interval(RECOVERY_INTERVAL);
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        ticker.tick().await;
+        if let Err(e) = recover_interrupted_orders(&state).await {
+            tracing::error!(error = %e, "failed to look for interrupted ACME orders");
+        }
+    }
+}
+
 /// Claim a `ready` order, issue its certificate and record the outcome.
 ///
 // COMPLIANCE MAPPING:
@@ -1629,32 +1727,37 @@ async fn issue_for_order(
     let claimed = repo
         .transition_order_status(order.id, "ready", "processing")
         .await?;
-    let ca_request_id = claimed.map(|claimed| claimed.id);
-    let failure = if ca_request_id.is_none() {
-        Error::OrderNotReady
-    } else {
-        let requested = RequestedValidity {
-            not_before: order.not_before,
-            not_after: order.not_after,
-        };
-        // Issues the certificate, stores it on the order and makes the order
-        // "valid". The account id is the actor for the CA's audit trail (AU-3).
-        let Err(e) = ca_client
-            .finalize_order(order.id, &csr_der, &account_id, &requested)
-            .await
-        else {
-            return Ok(());
-        };
-        // Not "ready" again: the CA may have issued before the error.
-        if let Err(db) = repo.update_order_status(order.id, "invalid").await {
-            tracing::error!(order_id = %order.order_id, error = %db, "failed to mark the order invalid");
-        }
-        e
+    if claimed.is_none() {
+        let e = Error::OrderNotReady;
+        let mut event = finalize_refusal_audit_event(&account_id, &order.order_id, &e, None);
+        record_audit(state.audit_sink.as_ref(), &mut event).await;
+        return Err(e);
+    }
+
+    let requested = RequestedValidity {
+        not_before: order.not_before,
+        not_after: order.not_after,
     };
-    let mut event =
-        finalize_refusal_audit_event(&account_id, &order.order_id, &failure, ca_request_id);
-    record_audit(state.audit_sink.as_ref(), &mut event).await;
-    Err(failure)
+    // Issues the certificate, stores it on the order and makes the order
+    // "valid". The account id is the actor for the CA's audit trail (AU-3).
+    let Err(e) = ca_client
+        .finalize_order(order.id, &csr_der, &account_id, &requested)
+        .await
+    else {
+        return Ok(());
+    };
+
+    // Audit first: if either step fails, `recover_interrupted_orders` audits
+    // and closes the order later. Not "ready" again: the CA may have issued.
+    let mut event = finalize_refusal_audit_event(&account_id, &order.order_id, &e, Some(order.id));
+    if record_audit(state.audit_sink.as_ref(), &mut event).await
+        && let Err(db) = repo
+            .transition_order_status(order.id, "processing", "invalid")
+            .await
+    {
+        tracing::error!(order_id = %order.order_id, error = %db, "failed to mark the order invalid");
+    }
+    Err(e)
 }
 
 async fn finalize_order(
@@ -3241,5 +3344,24 @@ mod tests {
         let e = Error::ServerInternal("no answer".to_string());
         let ev = finalize_refusal_audit_event("acct-9", "order-xyz", &e, Some(id));
         assert_eq!(ev.details.unwrap()["ca_request_id"], id.to_string());
+    }
+
+    /// AU-3 (POAM-2026-10-23-68): an interrupted order is audited like any
+    /// failed issuance, and says why.
+    #[test]
+    fn interrupted_order_audit_event_leads_to_the_ca_record() {
+        let order = db_order("invalid", UtcDateTime::now());
+        let issued = Uuid::new_v4();
+        let ev = interrupted_order_audit_event(&order, &[issued]);
+        assert_eq!(ev.actor, order.account_id.to_string());
+        assert_eq!(ev.action, "finalize_order");
+        assert_eq!(ev.outcome, ostrich_audit::EventOutcome::Failure);
+        let details = ev.details.unwrap();
+        assert_eq!(details["ca_request_id"], order.id.to_string());
+        assert_eq!(details["reason"], "issuance_interrupted");
+        assert_eq!(
+            details["issued_certificate_ids"],
+            serde_json::json!([issued])
+        );
     }
 }

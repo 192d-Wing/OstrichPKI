@@ -1,6 +1,6 @@
 # NIST 800-53 Rev 5 Security Control Mapping
 
-**Document Version:** 3.18
+**Document Version:** 3.19
 **Date:** 2026-12-27
 **OstrichPKI Version:** 0.15.0
 **Standard:** NIST SP 800-53 Revision 5
@@ -220,9 +220,9 @@ This document maps NIST 800-53 Revision 5 security controls to OstrichPKI implem
 - ACME identifier scope (2026-10-26, branch `claude/acme-wildcard-identifiers`, uncommitted; NIAP
   FDP_CER_EXT.1): a wildcard authorization is offered and accepts dns-01
   only, and an `ip` authorization http-01 only. `check_challenge_permitted`
-  ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 1298) refuses any other challenge type
+  ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 1301) refuses any other challenge type
   (`unauthorized`) and any stored value containing `*` (`malformed`) before
-  network I/O. At finalize, `check_order_finalizable` (line 1551) refuses
+  network I/O. At finalize, `check_order_finalizable` (line 1554) refuses
   unless the order is `ready` and unexpired and each order identifier is
   bound one-to-one, on (type, lowercase value, wildcard), to a `valid`,
   unexpired authorization, with every `ip` authorization proven by http-01.
@@ -539,7 +539,7 @@ This document maps NIST 800-53 Revision 5 security controls to OstrichPKI implem
 - ✅ Configurable absolute session lifetime
 - ✅ User-initiated logout endpoint (/auth/logout)
 - ✅ Secure cookie settings (HttpOnly, Secure, SameSite)
-- 🟡 **Timeouts checked at startup (2026-12-27, pending merge; local unit
+- 🟡 **Timeouts checked at startup (2026-12-27, PR #248; unit
   tests; also AC-11, CM-6, SI-10):** web-ui and npe-portal refuse to start
   unless `0 < inactivityTimeoutSecs <= absoluteTimeoutSecs <= 604800` (7 days)
   (`validate_session_timeouts` in
@@ -729,7 +729,7 @@ This document maps NIST 800-53 Revision 5 security controls to OstrichPKI implem
 - ℹ️ ACME challenge validation (2026-10-26, dns-01 resolver fix): no new event
   type. `run_challenge_validation` still writes one `validate_challenge`
   record (actor `acme-validator`, Success / Failure) per validation
-  ([rest.rs](../../crates/ostrich-acme/src/rest.rs) lines 1231-1243). It has no
+  ([rest.rs](../../crates/ostrich-acme/src/rest.rs) lines 1234-1246). It has no
   challenge type, identifier, account or failure category, so a dns-01
   resolver misconfiguration cannot be told apart from a subscriber failure
   (AU-3; POAM-2026-10-23-51). A refusal by `check_challenge_permitted`
@@ -743,7 +743,7 @@ This document maps NIST 800-53 Revision 5 security controls to OstrichPKI implem
   all rows are written; [rest.rs](../../crates/ostrich-acme/src/rest.rs) line 848), `new_order`
   Failure on an identifier refusal (target `acme:new-order`; line 778), and
   `finalize_order` Failure when the order-state / identifier-binding check or
-  the CSR identifier match refuses (target `acme:order:<id>`; line 1752).
+  the CSR identifier match refuses (target `acme:order:<id>`; line 1855).
   Builders: `new_order_audit_event` (line 887) and
   `finalize_refusal_audit_event` (line 968). Tests:
   `new_order_audit_event_success`, `new_order_audit_event_refusal_is_bounded`,
@@ -769,10 +769,15 @@ This document maps NIST 800-53 Revision 5 security controls to OstrichPKI implem
   builder only). Gaps (POAM-2026-10-23-69): a gRPC date outside the supported
   range is refused without an audit record; the acme-server refusal record says
   only `malformed`; a database error after issuance is recorded without the
-  certificate id. **Pending merge (POAM-2026-10-23-65):** a `finalize_order`
+  certificate id. **PR #251 (POAM-2026-10-23-65):** a `finalize_order`
   Failure after issuance started also holds `ca_request_id`, the `request_id` in
   the CA's `certificate_issuance` records
-  (`failed_issuance_names_the_ca_request_in_the_audit_record`, builder only)
+  (`failed_issuance_names_the_ca_request_in_the_audit_record`, builder only).
+  **Pending merge (POAM-2026-10-23-68; also AU-12):** an order closed as `invalid`
+  after an interrupted issuance gets a `finalize_order` Failure with `reason`
+  `issuance_interrupted`, `ca_request_id` and `issued_certificate_ids`, written
+  before the order is closed ([TEST_EVIDENCE.md §2.24](TEST_EVIDENCE.md#224-test-run-2026-12-27-interrupted-acme-orders-are-closed-poam-68)).
+  An order closed as `valid` is logged, not audited
 - 🟡 **Web UI BFF proxy path rejection (2026-10-26, merged in PR #191,
   merge commit 635c5c3).** Each request refused by
   `validate_backend_path` emits one `tracing::warn!` security event,
@@ -1029,7 +1034,7 @@ This document maps NIST 800-53 Revision 5 security controls to OstrichPKI implem
 **Implementation:**
 
 - [crates/ostrich-common/src/util/time.rs](../../crates/ostrich-common/src/util/time.rs) - Time utilities over `UtcDateTime`
-- [crates/ostrich-common/src/time/mod.rs](../../crates/ostrich-common/src/time/mod.rs) - `UtcDateTime`, the workspace's one timestamp type (always UTC; built on `jiff`, without a time zone database; replaced `chrono` on 2026-12-27, pending merge)
+- [crates/ostrich-common/src/time/mod.rs](../../crates/ostrich-common/src/time/mod.rs) - `UtcDateTime`, the workspace's one timestamp type (always UTC; built on `jiff`, without a time zone database; replaced `chrono` on 2026-12-27, PR #248)
 
 **Evidence:**
 
@@ -1051,13 +1056,14 @@ This document maps NIST 800-53 Revision 5 security controls to OstrichPKI implem
   for the sink: a value set by the caller is moved to
   `details.caller_occurred_at` with a warning (POAM-2026-10-23-31, closed
   2026-10-26)
-- 🟡 **Timestamp library replaced (2026-12-27, pending merge; local tests
-  only):** stored and transmitted timestamp text is unchanged. Fixed expected
+- 🟡 **Timestamp library replaced (2026-12-27, PR #248; CI green,
+  [run 52154091873](https://github.com/192d-Wing/OstrichPKI/actions/runs/52154091873)):** stored and transmitted timestamp text is unchanged. Fixed expected
   values were recorded on `chrono` and pass unchanged on `UtcDateTime`
   (`timestamp_contract_tests` in ten crates, `timestamp_pg_codec_tests`; see
   [TEST_EVIDENCE.md §2.20](TEST_EVIDENCE.md#220-test-run-2026-12-27-advisory-remediation-and-chrono-to-jiff-migration)).
   Differences: dates past year 9999 are errors, and a leap second (`:60`) in
-  input reads as the next second. Not run against a live Postgres
+  input reads as the next second. The live Postgres tests passed on `main` after
+  the merge ([run 52154091856](https://github.com/192d-Wing/OstrichPKI/actions/runs/52154091856))
 
 **Deployment Requirement:**
 
@@ -1142,7 +1148,7 @@ This document maps NIST 800-53 Revision 5 security controls to OstrichPKI implem
   HSM returns. That can stall shutdown until the pod is killed, and a long
   outage can fill the blocking pool (SEC-017, POAM-2026-10-23-55)
 - 🟡 **Hash-chain input unchanged by the timestamp migration (2026-12-27,
-  pending merge; local only):** the chain hashes the RFC 3339 text of each
+  PR #248):** the chain hashes the RFC 3339 text of each
   timestamp, so a format change would make existing records look altered.
   Literal digests recorded on `chrono`, including two-event chains, pass
   unchanged in both hash implementations (`event_hash_vectors`, `two_event_chain_vectors` in
@@ -1265,9 +1271,9 @@ This document maps NIST 800-53 Revision 5 security controls to OstrichPKI implem
   ([TEST_EVIDENCE.md §2.15](TEST_EVIDENCE.md#215-test-run-2026-10-26-first-green-ci-runs-live-db--softhsm-helm-fuzz)). Marker 🟡 → ✅ on this evidence; `on_behalf_of` remains a
   claim (POAM-2026-10-23-35)
 - 🟡 **Signed-record input unchanged by the timestamp migration (2026-12-27,
-  pending merge):** the signature covers `event_hash`, whose literal vectors
-  are unchanged (see AU-9). The signed-chain tests need Postgres and have NOT
-  RUN on this change
+  PR #248):** the signature covers `event_hash`, whose literal vectors
+  are unchanged (see AU-9). The signed-chain tests with Postgres passed on this
+  change in CI ([run 52085022071](https://github.com/192d-Wing/OstrichPKI/actions/runs/52085022071))
 - 🔴 No CSR→Certificate linkage (missing request_id)
 
 **Gaps / POA&M:**
@@ -1741,11 +1747,11 @@ This document maps NIST 800-53 Revision 5 security controls to OstrichPKI implem
 
 - ✅ 2026-10-24 dependency cleanup (branch `claude/deps-cleanup`, uncommitted; run record `target/agent-workflow/20261024-104215-deps-cleanup/`): `openidconnect` (no call sites in `ostrich-web-ui`) removed from workspace `Cargo.toml` and `services/web-ui/Cargo.toml`, and the integration-test crate's `p256` dependency removed (the fixture now uses the software `CryptoProvider`). 28 packages left `Cargo.lock` (642 → 614 `[[package]]` entries); no production code changed. This also reduces the supply-chain surface (SR-3) and removed `crypto-bigint` 0.5.5 and its advisory (RA-5, SI-2). `cargo audit --deny warnings`, `cargo deny check`, `make test-unit` (667 / 0 / 1) and the web-ui and npe-portal `--bins` tests (19 / 0 and 30 / 0) pass locally
 
-- 🟡 2026-12-27 advisory remediation (branch `claude/advisory-remediation-2026-12`, uncommitted, based on `main` @ 08ec083; run record `target/agent-workflow/20261227-advisory-remediation/`): unused `oauth2` removed from web-ui, unused `chrono` dependencies removed from `ostrich-tamp` and the benches, and async-nats declared without its unused `nkeys` feature, which was the only path to `ed25519-dalek` / `curve25519-dalek` in ca-server and notify-server. `Cargo.lock`: 615 → 607 packages. Local only
+- 🟡 2026-12-27 advisory remediation ([PR #248](https://github.com/192d-Wing/OstrichPKI/pull/248), merge commit 7dc9f8c; run record `target/agent-workflow/20261227-advisory-remediation/`): unused `oauth2` removed from web-ui, unused `chrono` dependencies removed from `ostrich-tamp` and the benches, and async-nats declared without its unused `nkeys` feature, which was the only path to `ed25519-dalek` / `curve25519-dalek` in ca-server and notify-server. `Cargo.lock`: 615 → 607 packages. CI green on `main` ([run 52154091873](https://github.com/192d-Wing/OstrichPKI/actions/runs/52154091873))
 
 **Gaps:**
 
-- ~~`oauth2` 5.0.0 is a declared but unused dependency of `ostrich-web-ui`~~ removed 2026-12-27 (POAM-2026-10-23-23, closed pending merge); the other `ring` paths stay under POAM-2026-10-23-08
+- ~~`oauth2` 5.0.0 is a declared but unused dependency of `ostrich-web-ui`~~ removed 2026-12-27 (POAM-2026-10-23-23, closed 2026-12-27); the other `ring` paths stay under POAM-2026-10-23-08
 - No automated check for unused dependencies (for example `cargo machete` or `cargo udeps`) in CI
 - Ports, protocols and services per deployment are not yet documented against this control
 
@@ -1822,7 +1828,10 @@ This document maps NIST 800-53 Revision 5 security controls to OstrichPKI implem
 
 **Implementation:**
 
-- None documented
+- No recovery procedures documented
+- Narrow technical support only: a restarted acme-server closes ACME orders left
+  `processing` (`run_order_recovery`, 2026-12-27, POAM-2026-10-23-68, closed pending
+  merge; see SI-17). This does not change the status of the control
 
 **Gaps:**
 
@@ -2142,7 +2151,7 @@ the code annotations since 2026-10-26.
 - **Scan frequency (RA-5(a)):** every pull request (no path filter), every push to `main`, weekly (Monday 06:00 UTC), and manual dispatch. GitLab: `security:audit` and `security:deny` per merge request and on `main`/`develop`; `scheduled:security-scan` (audit and deny) on pipeline schedules
 - [.github/dependabot.yml](../../.github/dependabot.yml) - Dependabot dependency-update PRs, weekly, for `cargo` (one entry with a `cargo-security` group; plan U0, PR #211, covered `/` and `/fuzz`; since 2026-10-28, pending merge, `directory: "/"` only, because the fuzz crate shares the root `Cargo.lock`, POAM-60), `npm` (`/services/web-ui/web` only), `github-actions` and `docker` (one entry for `/` and `/services/web-ui`). The docker entry authenticates to Iron Bank (`registry1.dso.mil`) through a top-level `registries:` entry that reads the Dependabot secrets `REPO1_USER` / `REPO1`; no credential is stored in the repository (IA-5). Until those secrets exist, every weekly docker run fails with `private_source_authentication_failure` on `ironbank/redhat/ubi/ubi10` (seen on every run since 2026-09-21), so the UBI 10 runtime base gets no Dependabot updates. Dependabot alerts are currently the only source that reports GitHub-only advisories for `Cargo.lock`. The npe-portal SPA (`services/npe-portal/web`) has no Dependabot entry and no lockfile (POAM-2026-10-23-40)
 - **Web UI (npm):** [.github/workflows/ci.yml](../../.github/workflows/ci.yml) job `web-ui-react` runs `pnpm audit --prod --audit-level=high` (line 96; production dependencies, high/critical only). Development/build dependencies and medium/low advisories do not fail CI; they are found by Dependabot (npm entry above, weekly). Not every JavaScript dependency tree in the repository is monitored (npe-portal, POAM-40)
-- [.cargo/audit.toml](../../.cargo/audit.toml) - **authoritative risk-acceptance record** and the only exception path for the gate: 2 ignored advisories, each with a rationale and a grep-able `# POAM:` tag (RUSTSEC-2024-0436 `paste` and RUSTSEC-2025-0134 `rustls-pemfile`, both unmaintained, SA-22, POAM-12). [deny.toml](../../deny.toml) `[advisories].ignore` mirrors the same 2 IDs. RUSTSEC-2023-0071 (`rsa` Marvin, POAM-09) was removed on 2026-12-27, pending merge, by upgrading to `rsa` 0.10.0. RUSTSEC-2026-0387 (added 2026-10-23, user decision: ignore + POA&M) and RUSTSEC-2026-0097 were removed on 2026-10-24 (dependency cleanup; POAM-16 and POAM-11)
+- [.cargo/audit.toml](../../.cargo/audit.toml) - **authoritative risk-acceptance record** and the only exception path for the gate: 2 ignored advisories, each with a rationale and a grep-able `# POAM:` tag (RUSTSEC-2024-0436 `paste` and RUSTSEC-2025-0134 `rustls-pemfile`, both unmaintained, SA-22, POAM-12). [deny.toml](../../deny.toml) `[advisories].ignore` mirrors the same 2 IDs. RUSTSEC-2023-0071 (`rsa` Marvin, POAM-09) was removed on 2026-12-27 (PR #252) by upgrading to `rsa` 0.10.0. RUSTSEC-2026-0387 (added 2026-10-23, user decision: ignore + POA&M) and RUSTSEC-2026-0097 were removed on 2026-10-24 (dependency cleanup; POAM-16 and POAM-11)
 
 **Evidence:**
 
@@ -2158,8 +2167,8 @@ the code annotations since 2026-10-26.
 - 🟡 ~~Dependabot `/fuzz` updates of crates shared with the workspace cannot land as produced: they edit the root `Cargo.toml` without the root lock and fail `--locked` (POAM-2026-10-23-60, plan U0)~~ superseded 2026-10-28 by the single lockfile (next items)
 - 🟡 2026-10-26, plan U0 (branch `claude/dependabot-u0-node24`, uncommitted, based on `main` @ dd04a39; run record `target/agent-workflow/20261026-213355-u0-node24/`): one Dependabot cargo entry for `/` and `/fuzz`, a `cargo-security` group (`applies-to: security-updates`) and a fuzz-lock step in `Build & test` (see CM-3). POAM-2026-10-23-60 closed pending merge; how Dependabot groups security updates across the two directories is shown only by its first run after merge (REL-104). The der-0.8 stack major ignores (POAM-2026-10-23-57) should not, but may, hold back a security PR for those majors; `audit.yml` is the backstop for the root `Cargo.lock` only. **Superseded 2026-10-28:** Dependabot's first run (2026-10-27) skipped the `/fuzz` lock for #214, #216 and #217; see the next item
 - 🟡 2026-10-28, one lockfile (branch `claude/fuzz-single-lockfile`, uncommitted, based on `main` @ 07160f3; run record `target/agent-workflow/20261028-110116-fuzz-single-lock/`): the fuzz graph is now in the root `Cargo.lock`, which the dependency gate scans. Local: `cargo audit --deny warnings` scans **615** crates (612 on the base lock; +`arbitrary`, `libfuzzer-sys`, `ostrich-fuzz`); `cargo tree -i libfuzzer-sys` shows it under `ostrich-fuzz`; `cargo deny check` gives `bans ok, licenses ok, sources ok` with a crate-scoped NCSA exception for `libfuzzer-sys` (negative check: without it, `error[rejected]`). Both tools exit 1 only on RUSTSEC-2026-0414 (`pulldown-cmark` 0.13.0), which is also red on the base and fixed on `main` by PR #224, so no green run is claimed for this branch. POAM-2026-10-23-42 (e) closed pending merge; close on the first green `audit.yml` run after merge
-- 🟡 2026-12-27, advisory remediation (branch `claude/advisory-remediation-2026-12`, uncommitted, based on `main` @ 08ec083; run record `target/agent-workflow/20261227-advisory-remediation/`): the dependency gate ([run 52050163519](https://github.com/192d-Wing/OstrichPKI/actions/runs/52050163519)) and the `Web UI` job of CI ([run 52050163503](https://github.com/192d-Wing/OstrichPKI/actions/runs/52050163503)) failed on `main` @ 08ec083 on newly published advisories. After the change, locally: `cargo audit --deny warnings` exit 0 (1691 advisories, 607 crates; re-run by the compliance scribe) with the same 3 ignored IDs, `pnpm audit --prod --audit-level=high` exit 0, and a full `pnpm audit` with no known vulnerabilities. `cargo deny check` with the repository's own configuration was NOT RUN: the local 0.22.3 rejects `git-fetch-with-cli` in `deny.toml` (CI pins 0.20.2). With a scratch copy without that key, all four checks pass. No CI run yet. Details in SI-2
-- 🟡 2026-12-27, `rsa` 0.10.0 (branch `pr/clever-shirley-b09b88`, uncommitted, based on `main` @ f1e62ad): `cargo audit --deny warnings` exit 0 (1695 advisories, 614 crates) with 2 ignored IDs. `cargo deny` 0.22.3 passes all four checks with a scratch copy of `deny.toml` without `git-fetch-with-cli`; the repository configuration itself was NOT RUN (CI pins 0.20.2). No CI run yet
+- 🟡 2026-12-27, advisory remediation ([PR #248](https://github.com/192d-Wing/OstrichPKI/pull/248), merge commit 7dc9f8c; run record `target/agent-workflow/20261227-advisory-remediation/`): the dependency gate ([run 52050163519](https://github.com/192d-Wing/OstrichPKI/actions/runs/52050163519)) and the `Web UI` job of CI ([run 52050163503](https://github.com/192d-Wing/OstrichPKI/actions/runs/52050163503)) failed on `main` @ 08ec083 on newly published advisories. After the change, locally: `cargo audit --deny warnings` exit 0 (1691 advisories, 607 crates; re-run by the compliance scribe) with the same 3 ignored IDs, `pnpm audit --prod --audit-level=high` exit 0, and a full `pnpm audit` with no known vulnerabilities. `cargo deny check` with the repository's own configuration was not run locally: 0.22.3 rejects `git-fetch-with-cli` in `deny.toml` (CI pins 0.20.2). With a scratch copy without that key, all four checks pass. After the merge, `audit.yml` with the repository configuration is green on `main` ([run 52154091849](https://github.com/192d-Wing/OstrichPKI/actions/runs/52154091849)). Details in SI-2
+- 🟡 2026-12-27, `rsa` 0.10.0 ([PR #252](https://github.com/192d-Wing/OstrichPKI/pull/252), merge commit 7085863): `cargo audit --deny warnings` exit 0 (1695 advisories, 614 crates) with 2 ignored IDs. `cargo deny` 0.22.3 passes all four checks with a scratch copy of `deny.toml` without `git-fetch-with-cli`; the repository configuration (CI pins 0.20.2) passed in `audit.yml` on `main` ([run 52178334766](https://github.com/192d-Wing/OstrichPKI/actions/runs/52178334766))
 
 **Gaps:**
 
@@ -2169,7 +2178,7 @@ the code annotations since 2026-10-26.
 - Proposed remediation timeframes, **proposed — pending AO approval**: critical 15 days, high 30 days, medium and low 90 days, counted from advisory publication
 - **The cargo gate is RustSec-only.** GitHub-only advisories (GHSA-6w6g-hm98-mhgm, GHSA-5j98-2g5x-46v6, GHSA-6f2x-v7q7-m7m5 in hickory-resolver, 2026-10-05) pass CI and are seen only through Dependabot (POAM-2026-10-23-42)
 - **The npm gate does not cover development/build dependencies or medium/low advisories.** It could see none of the 18 npm alerts open on 2026-10-26 (15 development scope; the 3 runtime react-router alerts are medium) (POAM-2026-10-23-42)
-- **The npm gate missed two critical build-tool advisories (2026-12-27).** A full `pnpm audit` of web-ui found 7 development-scope advisories (2 critical, 2 high, 3 moderate) in `vite`, `cross-spawn`, `minimatch` and `semver`, while the gate form (`--prod --audit-level=high`) exited 0. All 7 are fixed in the advisory-remediation branch (pending merge). The gate itself is unchanged, so the gap stays open (POAM-2026-10-23-42 (b))
+- **The npm gate missed two critical build-tool advisories (2026-12-27).** A full `pnpm audit` of web-ui found 7 development-scope advisories (2 critical, 2 high, 3 moderate) in `vite`, `cross-spawn`, `minimatch` and `semver`, while the gate form (`--prod --audit-level=high`) exited 0. All 7 are fixed by the advisory remediation (PR #248). The gate itself is unchanged, so the gap stays open (POAM-2026-10-23-42 (b))
 - **The npe-portal SPA is unscanned:** no lockfile, no Dependabot entry, no audit job, and its image build runs `npm install --no-audit` (POAM-2026-10-23-40)
 - ~~**`fuzz/Cargo.lock` is not scanned by the dependency gate** (REL-011, POAM-2026-10-23-42 (e))~~ resolved pending merge 2026-10-28: `fuzz/Cargo.lock` no longer exists and the fuzz graph is in the scanned root `Cargo.lock`
 - **Dependabot alerts are not triaged on a schedule.** On 2026-10-26, 9 npm advisories (10 alerts) were past the proposed windows. The last 2 of them (react-router GHSA-wrjc-x8rr-h8h6, GHSA-337j-9hxr-rhxg) were remediated later on 2026-10-26, on day 95 (POAM-2026-10-23-39, closed pending commit); no triage schedule exists yet (POAM-2026-10-23-42). See the SI-2 table
@@ -2180,10 +2189,10 @@ the code annotations since 2026-10-26.
 - Protect `main` and make `cargo audit`, `cargo deny` and `Toolchain pin consistency` required checks (POAM-14); add `CODEOWNERS` for the gate files (POAM-13)
 - Confirm the first green CI run of `cargo deny` on GitHub and GitLab (POAM-06, closed pending CI)
 - ~~Bump `rand` to 0.8.6 and drop RUSTSEC-2026-0097 (POAM-11)~~ done 2026-10-24, closed pending first green CI run; keep the SA-22 (POAM-12) acceptances under review
-- ~~Drop RUSTSEC-2023-0071 when `rsa` ships a fix (POAM-09)~~ done 2026-12-27 with `rsa` 0.10.0, closed pending merge
+- ~~Drop RUSTSEC-2023-0071 when `rsa` ships a fix (POAM-09)~~ done 2026-12-27 with `rsa` 0.10.0, closed (PR #252)
 - ~~Remove the RUSTSEC-2026-0387 ignore (POAM-16) and the unused `openidconnect` dependency (POAM-22)~~ done 2026-10-24 by removing `crypto-bigint` 0.5.5 from the graph, both closed pending first green CI run. The RustCrypto 0.3 migration (issue #21) no longer blocks any advisory
-- ~~Remove the unused `oauth2` dependency from `ostrich-web-ui` (CM-7; POAM-23)~~ done 2026-12-27, closed pending merge
-- ~~Update the web-ui development dependencies with open advisories (`vite`, `cross-spawn`, `minimatch`, `semver`)~~ done 2026-12-27, pending merge; extending the npm gate to development dependencies stays open (POAM-42 (b))
+- ~~Remove the unused `oauth2` dependency from `ostrich-web-ui` (CM-7; POAM-23)~~ done 2026-12-27, closed (PR #248)
+- ~~Update the web-ui development dependencies with open advisories (`vite`, `cross-spawn`, `minimatch`, `semver`)~~ done 2026-12-27 (PR #248); extending the npm gate to development dependencies stays open (POAM-42 (b))
 - Add an OSV/GHSA-aware scan of `Cargo.lock` or a release-gate check on open high/critical Dependabot alerts; gate npm development dependencies at `high`; schedule Dependabot triage (POAM-42)
 - Pin, monitor and audit the npe-portal SPA (POAM-40)
 - ~~Migrate web-ui to `react-router` >= 7.18 (POAM-39)~~ done 2026-10-26 (react-router 7.18.4; branch `claude/react-router-v7`, uncommitted), closed pending commit
@@ -2294,7 +2303,7 @@ the code annotations since 2026-10-26.
   client verification, fail-fast on partial configuration, plain-HTTP fallback
   with prominent startup warning, and the fail-closed FIPS gate `ensure_fips`
   (called by `TlsSettings::load` and first in `serve_with_config`)
-- `crates/ostrich-acme/src/ca_integration.rs:92` - CA client with mTLS (`AcmeCaClient::new`)
+- `crates/ostrich-acme/src/ca_integration.rs:100` - CA client with mTLS (`AcmeCaClient::new`)
 - `crates/ostrich-est/src/ca_integration.rs:30-39` - EST client with mTLS
 - Nine service binaries (acme, ca, est, kra, npe-portal, ocsp, scms, tamp,
   web-ui; `services/*/src/main.rs`) build `TlsSettings::from_options` and serve
@@ -2775,7 +2784,7 @@ Line numbers were removed on 2026-10-23 because the PKCS#11 fix moved them. Loca
 - [crates/ostrich-x509/src/builder/crl.rs:392-451](../../crates/ostrich-x509/src/builder/crl.rs#L392-L451) - CRL extension building
 - [crates/ostrich-x509/src/validation/](../../crates/ostrich-x509/src/validation/) - **Path validation (Phase 15)**
 - [crates/ostrich-ca/src/issuance.rs](../../crates/ostrich-ca/src/issuance.rs) - Certificate issuance
-- [crates/ostrich-acme/src/rest.rs:1660](../../crates/ostrich-acme/src/rest.rs#L1660) - ACME order finalization issues certificates via CA gRPC (`AcmeCaClient`); fails closed (SI-17) when CA integration is not configured
+- [crates/ostrich-acme/src/rest.rs:1763](../../crates/ostrich-acme/src/rest.rs#L1763) - ACME order finalization issues certificates via CA gRPC (`AcmeCaClient`); fails closed (SI-17) when CA integration is not configured
 - **ACME end-to-end (Phase 16, verified live)**: full RFC 8555 flow -
   new-account -> new-order -> http-01 challenge validation
   ([crates/ostrich-acme/src/rest.rs](../../crates/ostrich-acme/src/rest.rs)
@@ -2791,7 +2800,7 @@ Line numbers were removed on 2026-10-23 because the PKCS#11 fix moved them. Loca
   a stateless operation over the request-supplied public key
   ([crates/ostrich-crypto/src/verify.rs](../../crates/ostrich-crypto/src/verify.rs)),
   never importing attacker-supplied keys into the provider keystore (SI-10)
-- [crates/ostrich-acme/src/rest.rs:1807](../../crates/ostrich-acme/src/rest.rs#L1807) - ACME certificate download serves issued PEM chain from certificate store (RFC 8555 §7.4.2)
+- [crates/ostrich-acme/src/rest.rs:1910](../../crates/ostrich-acme/src/rest.rs#L1910) - ACME certificate download serves issued PEM chain from certificate store (RFC 8555 §7.4.2)
 
 **Evidence:**
 
@@ -2843,7 +2852,7 @@ Line numbers were removed on 2026-10-23 because the PKCS#11 fix moved them. Loca
   `_acme-challenge.<base>.` record. `ip` identifiers are offered and validated
   by http-01 only. Finalize issues only when every order identifier is bound
   to a matching valid, unexpired authorization (`check_order_finalizable`,
-  [rest.rs](../../crates/ostrich-acme/src/rest.rs) line 1551; see AC-3), followed by the existing
+  [rest.rs](../../crates/ostrich-acme/src/rest.rs) line 1554; see AC-3), followed by the existing
   CSR identifier set-equality check. Tests:
   `wildcard_becomes_base_domain_dns01_only`,
   `qa_dns01_mock_wildcard_authz_queries_base_domain`,
@@ -2860,11 +2869,17 @@ Line numbers were removed on 2026-10-23 because the PKCS#11 fix moved them. Loca
   certificate whose dates differ from the order. Only one finalize request can
   claim an order (`transition_order_status`). Evidence and its limits:
   [TEST_EVIDENCE.md §2.21](TEST_EVIDENCE.md#221-test-run-2026-12-27-acme-requested-validity-poam-62)
-- 🟡 **One certificate request per ACME order (2026-12-27, branch `claude/acme-issue-no-retry`, uncommitted, based on `main` @ c70d401;
-  closes POAM-2026-10-23-65 pending merge).** `issue_once` ([ca_integration.rs](../../crates/ostrich-acme/src/ca_integration.rs))
+- 🟡 **One certificate request per ACME order (2026-12-27, [PR #251](https://github.com/192d-Wing/OstrichPKI/pull/251), merge commit f1e62ad;
+  closed POAM-2026-10-23-65).** `issue_once` ([ca_integration.rs](../../crates/ostrich-acme/src/ca_integration.rs))
   sends a request again only when no connection to the CA could be made
   (`with_connect_retry`, [grpc_client.rs](../../crates/ostrich-common/src/grpc_client.rs)).
   Evidence and its limits: [TEST_EVIDENCE.md §2.22](TEST_EVIDENCE.md#222-test-run-2026-12-27-acme-issuance-is-not-repeated-poam-65)
+- 🟡 **Interrupted ACME orders are closed (2026-12-27, branch `claude/acme-stuck-orders`, uncommitted, based on `main` @ 7085863;
+  closes POAM-2026-10-23-68 pending merge; also SI-17).** An order `processing` for
+  more than 10 minutes becomes `invalid` and is audited with the certificates the CA
+  issued for it (`recover_interrupted_orders`, [rest.rs](../../crates/ostrich-acme/src/rest.rs)).
+  A CA answer after that does not reopen it (`complete_order`). Evidence and its
+  limits: [TEST_EVIDENCE.md §2.24](TEST_EVIDENCE.md#224-test-run-2026-12-27-interrupted-acme-orders-are-closed-poam-68)
 - ℹ️ Related SC-21 (secure name resolution): **not implemented in the TOE.**
   acme-server does not validate DNSSEC and does not check the AD bit; SC-21 is
   inherited from the operator's DNSSEC-validating recursive resolver, an
@@ -2898,9 +2913,10 @@ Line numbers were removed on 2026-10-23 because the PKCS#11 fix moved them. Loca
   residual)
 - If the CA issued for an ACME order but its answer is lost, the certificate stays
   valid until an operator finds and revokes it (residual of POAM-2026-10-23-65,
-  closed pending merge). The CA does not refuse a repeated `request_id`
-- An ACME order stays `processing` if acme-server stops during issuance; nothing
-  sweeps such orders (POAM-2026-10-23-68)
+  closed 2026-12-27). The CA does not refuse a repeated `request_id`
+- Certificates the CA issued for an interrupted ACME order are named in the audit
+  record but not revoked automatically; one the CA stores after the order was closed
+  is not named (residual of POAM-2026-10-23-68, closed pending merge)
 - Leaf validity is not compared with the CA certificate's own notAfter, so a
   leaf can outlive its issuer (POAM-2026-10-23-66)
 - EST: the validity requested by an enrollment label is recorded but not applied
@@ -2933,7 +2949,7 @@ Line numbers were removed on 2026-10-23 because the PKCS#11 fix moved them. Loca
 
 **Implementation:**
 
-- [crates/ostrich-acme/src/rest.rs:1853](../../crates/ostrich-acme/src/rest.rs#L1853) - ACME nonce generation (`generate_nonce`)
+- [crates/ostrich-acme/src/rest.rs:1956](../../crates/ostrich-acme/src/rest.rs#L1956) - ACME nonce generation (`generate_nonce`)
 - [crates/ostrich-db/src/repository/session.rs](../../crates/ostrich-db/src/repository/session.rs) - durable session store; Postgres is the authoritative source of session state (survives restart, shared across instances)
 - [services/web-ui/src/server/middleware/csp.rs](../../services/web-ui/src/server/middleware/csp.rs) - CSP nonce middleware
 - [services/web-ui/src/server/auth/oidc.rs:118](../../services/web-ui/src/server/auth/oidc.rs#L118) - PKCE challenge generation
@@ -3191,13 +3207,13 @@ Build, CI and Dependabot configuration plus compile fixes in 4 fuzz targets; no 
 - POA&M: POAM-2026-10-23-60 and POAM-42 (e) closed pending merge; POAM-15 narrowed; new POAM-2026-10-23-61 (QA-003)
 - Not claimed: no status or percentage change for SI-2, CM-2, CM-3, RA-5 or SI-10; nothing above has a GitHub Actions run yet
 
-**Evidence: 2026-12-27 `rsa` upgrade (branch `pr/clever-shirley-b09b88`, uncommitted, based on `main` @ f1e62ad)**
+**Evidence: 2026-12-27 `rsa` upgrade ([PR #252](https://github.com/192d-Wing/OstrichPKI/pull/252), merge commit 7085863)**
 
 | Advisory | Crate | Before → After | Status | Note |
 |----------|-------|----------------|--------|------|
-| RUSTSEC-2023-0071 (GHSA-c38w-74pg-36hr) | rsa | 0.9.10 → 0.10.0 | 🟡 Remediated, pending merge; ignore removed from `.cargo/audit.toml` and `deny.toml` | POAM-2026-10-23-09. Tests and benches only; `ostrich-acme` now encodes account keys with `pkcs1` / `spki` (CM-7) |
+| RUSTSEC-2023-0071 (GHSA-c38w-74pg-36hr) | rsa | 0.9.10 → 0.10.0 | ✅ Remediated (PR #252); ignore removed from `.cargo/audit.toml` and `deny.toml` | POAM-2026-10-23-09. Tests and benches only; `ostrich-acme` now encodes account keys with `pkcs1` / `spki` (CM-7) |
 
-**Evidence: 2026-12-27 advisory remediation (run record `target/agent-workflow/20261227-advisory-remediation/`; branch `claude/advisory-remediation-2026-12`, uncommitted, based on `main` @ 08ec083)**
+**Evidence: 2026-12-27 advisory remediation (run record `target/agent-workflow/20261227-advisory-remediation/`; [PR #248](https://github.com/192d-Wing/OstrichPKI/pull/248), merge commit 7dc9f8c)**
 
 The dependency gate ([run 52050163519](https://github.com/192d-Wing/OstrichPKI/actions/runs/52050163519)) and the `Web UI` job of CI ([run 52050163503](https://github.com/192d-Wing/OstrichPKI/actions/runs/52050163503)) failed on `main` @ 08ec083. Also mapped to RA-5, CM-7, SR-3 and SA-22 (unsupported components; this document has no SA-22 section, so the record is kept here). No advisory exception was added; the ignore list keeps its 3 IDs.
 
@@ -3220,10 +3236,10 @@ The dependency gate ([run 52050163519](https://github.com/192d-Wing/OstrichPKI/a
 | `minimatch` (web-ui, dev) | 10.2.5 → 11.0.28, through `typescript-eslint` 8.77.0 | GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4 (moderate) | Not seen by the CI gate. Lockfile only; adds `@isaacs/nonrecursive-glob-match` 1.1.13 (same maintainer, no install scripts) |
 | `semver` (web-ui, dev) | 7.8.5 → 7.8.6 | GHSA-rfgr-cjwv-66j6 (moderate) | Not seen by the CI gate. Lockfile only |
 
-- 🟡 Local results only: see RA-5 for the scans and [TEST_EVIDENCE.md §2.20](TEST_EVIDENCE.md#220-test-run-2026-12-27-advisory-remediation-and-chrono-to-jiff-migration) for the tests. Closing evidence: green `audit.yml`, CI and `integration-db.yml` runs after the push
+- ✅ Local results: see RA-5 for the scans and [TEST_EVIDENCE.md §2.20](TEST_EVIDENCE.md#220-test-run-2026-12-27-advisory-remediation-and-chrono-to-jiff-migration) for the tests. Closing evidence on `main` @ 7dc9f8c: green `audit.yml` ([run 52154091849](https://github.com/192d-Wing/OstrichPKI/actions/runs/52154091849)), CI ([run 52154091873](https://github.com/192d-Wing/OstrichPKI/actions/runs/52154091873)) and `integration-db.yml` ([run 52154091856](https://github.com/192d-Wing/OstrichPKI/actions/runs/52154091856))
 - The jiff migration keeps every stored, hashed, signed and transmitted timestamp unchanged (AU-8, AU-9, AU-10). Two defects found in its review were fixed in the same change: the notify scheduler skips and logs an unreadable `schedules` row instead of stopping (SI-11), and session timeouts are bounded at startup (AC-12)
 - Timeliness (SI-2(c)): RUSTSEC-2026-0433 (CVSS 3.1 7.5, dated 2026-10-28; build-time only) was past the proposed 30-day window. GHSA-ghv9-86vm-4v8m (critical, 2026-12-01; development scope) was past the proposed 15-day window. RUSTSEC-2026-0543 is dated 2026-09-14 and has no severity. Most of the others carry no CVSS score, so their windows are not assessed
-- Not claimed: no status or percentage change for SI-2, RA-5, CM-7, AU-8, AU-9, AU-10 or AC-12; nothing has run in CI or against a live Postgres or NATS
+- Not claimed: no status or percentage change for SI-2, RA-5, CM-7, AU-8, AU-9, AU-10 or AC-12; nothing has run against a live NATS
 
 **Gaps:**
 
@@ -3231,8 +3247,8 @@ The dependency gate ([run 52050163519](https://github.com/192d-Wing/OstrichPKI/a
 - The dependency gate fails in CI, but merge-blocking is pending required checks on `main` (POAM-2026-10-23-14); until then a vulnerable dependency can still be merged past a red check (RA-5)
 - The cryptoki fix has SoftHSM test evidence only. The SoftHSM CI job ran on Linux before the RSA-PSS fix (16 passed / 3 RSA-PSS failed / 1 ignored, exit 101) and after it ([run 40063317654](https://github.com/192d-Wing/OstrichPKI/actions/runs/40063317654): 28 passed / 0 failed / 1 ignored, exit 0); local SoftHSM 2.7.0 also gives 28/0/1. POAM-2026-10-23-07 and POAM-2026-10-23-17 closed 2026-10-23. No run exercises the `CKA_ALLOWED_MECHANISMS` decode path, because `ostrich-crypto/src/pkcs11` never reads that attribute
 - The 2026-10-24 removals of RUSTSEC-2026-0097 and RUSTSEC-2026-0387 (POAM-11, POAM-16, POAM-22) are verified locally only; they stay on the POA&M until a CI run of the gate records the same result
-- ~~`oauth2` 5.0.0 is a declared but unused dependency of `ostrich-web-ui`~~ removed 2026-12-27 (POAM-2026-10-23-23, closed pending merge)
-- The npm gate does not see development-scope advisories: it missed 7 in web-ui, 2 of them critical, that a manual full audit found on 2026-12-27 (fixed, pending merge; POAM-2026-10-23-42 (b), see RA-5)
+- ~~`oauth2` 5.0.0 is a declared but unused dependency of `ostrich-web-ui`~~ removed 2026-12-27 (POAM-2026-10-23-23, closed 2026-12-27)
+- The npm gate does not see development-scope advisories: it missed 7 in web-ui, 2 of them critical, that a manual full audit found on 2026-12-27 (fixed, PR #248; POAM-2026-10-23-42 (b), see RA-5)
 - **SI-2(c) timeliness was missed** for 9 of the 19 npm and Rust advisories in the 2026-10-26 table (measured against the proposed windows). The last 2 (react-router, POAM-2026-10-23-39) were remediated on 2026-10-26 on day 95 and stay in this count. Dependabot alerts are not triaged on a schedule (POAM-2026-10-23-42)
 - The 2026-10-26 remediation is verified locally only; no CI run is recorded yet
 - **Unsupported build components (SA-22):** on `main`, the web-ui builder image and the CI web job run Node 20, end-of-life since 2026-04-30; the working tree of plan U4 moves both builders and the CI job to Node 24 LTS (POAM-2026-10-23-58, closed pending merge and first post-merge `docker-node-stages` run). `actions/upload-artifact` v4.6.2 still runs on the deprecated node20 runtime (POAM-2026-10-23-54, narrowed: `actions/cache` and `actions/setup-node` moved to node24 on 2026-10-26, and the `actions/cache` v6 save and restore round trip is shown by dispatch Fuzz runs 40434904077 and 40438850323)
@@ -3296,7 +3312,7 @@ The dependency gate ([run 52050163519](https://github.com/192d-Wing/OstrichPKI/a
 - [crates/ostrich-x509/src/parser.rs:93-174](../../crates/ostrich-x509/src/parser.rs#L93-L174) - **DN parsing**
 - [crates/ostrich-x509/src/parser.rs:326-355](../../crates/ostrich-x509/src/parser.rs#L326-L355) - **CSR signature verification (centralized)**
 - [crates/ostrich-x509/src/validation/](../../crates/ostrich-x509/src/validation/) - **Path validation (Phase 15)**
-- [crates/ostrich-acme/src/ca_integration.rs:247](../../crates/ostrich-acme/src/ca_integration.rs#L247) - ACME DN validation
+- [crates/ostrich-acme/src/ca_integration.rs:256](../../crates/ostrich-acme/src/ca_integration.rs#L256) - ACME DN validation
 - [crates/ostrich-est/src/ca_integration.rs:302](../../crates/ostrich-est/src/ca_integration.rs#L302) - EST DN validation
 
 **Evidence:**
@@ -3562,7 +3578,7 @@ The dependency gate ([run 52050163519](https://github.com/192d-Wing/OstrichPKI/a
     `ipv4_embedded_ipv6_is_rejected_identifier`, `list_empty_and_cap`,
     `errors_do_not_echo_value`, `qa_no_echo_for_every_error_class`)
   - Finalize re-applies the same rules to the stored order identifiers
-    (`check_order_finalizable`, rest.rs line 1551); a legacy order that no
+    (`check_order_finalizable`, rest.rs line 1554); a legacy order that no
     longer passes is refused (`unauthorized`)
   - http-01 URL host for IPv6 identifiers is bracketed and the bracket-free
     address goes through the SSRF guard, including on redirects
@@ -3588,7 +3604,7 @@ The dependency gate ([run 52050163519](https://github.com/192d-Wing/OstrichPKI/a
   the `validity::tests` module, `ca_grpc_audit_e2e`
 - 🟡 Related SI-11 (error handling), 2026-10-26: a failed ACME challenge's
   `error` is built by `challenge_error_document`
-  ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 1254) from the error's
+  ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 1257) from the error's
   registered RFC 8555 type and its client-safe detail; resolver addresses,
   raw reqwest / rustls / hickory text and resolved private IPs are logged
   server-side only. Tests: `challenge_error_document_uses_type_and_client_detail`,
@@ -3689,8 +3705,9 @@ The dependency gate ([run 52050163519](https://github.com/192d-Wing/OstrichPKI/a
 
 - `crates/ostrich-common/src/grpc_client.rs:91-163` - CircuitBreaker implementation
 - `crates/ostrich-common/src/grpc_client.rs:165-240` - Circuit state management
-- `crates/ostrich-acme/src/ca_integration.rs` - Usage in ACME service: `with_retry` (line 117) for `ListProfiles`; `with_connect_retry` (line 64) for issuance, which is not repeated once sent (SI-17; POAM-2026-10-23-65, closed pending merge). Since 2026-12-27 (PR #250) the `ListProfiles` lookup for orders with dates shares this breaker with issuance (POAM-2026-10-23-69)
+- `crates/ostrich-acme/src/ca_integration.rs` - Usage in ACME service: `with_retry` (line 125) for `ListProfiles`; `with_connect_retry` (line 72) for issuance, which is not repeated once sent (SI-17; POAM-2026-10-23-65, closed 2026-12-27). Since 2026-12-27 (PR #250) the `ListProfiles` lookup for orders with dates shares this breaker with issuance (POAM-2026-10-23-69)
 - `crates/ostrich-est/src/ca_integration.rs:98-108` - Usage in EST service
+- [rest.rs](../../crates/ostrich-acme/src/rest.rs) - `run_order_recovery`, started by acme-server: closes ACME orders whose issuance was interrupted, at startup and every 60 s; one CA request is limited to 5 minutes (2026-12-27, POAM-2026-10-23-68, closed pending merge; [TEST_EVIDENCE.md §2.24](TEST_EVIDENCE.md#224-test-run-2026-12-27-interrupted-acme-orders-are-closed-poam-68))
 
 **Testing Evidence:**
 
@@ -4083,6 +4100,7 @@ forwarded identity so they enforce RBAC as the actual NPE operator.
 | 3.16 | 2026-12-27 | OstrichPKI Team | ACME requested validity (branch `claude/acme-requested-validity`, uncommitted, based on `main` @ 7dc9f8c; run record `target/agent-workflow/20261227-poam-62/`). SC-17: requested dates issued exactly or refused; POAM-62 gap removed, pre-existing gaps POAM-65 to -68 added. SI-10: requested dates validated. AU-2 / AU-3 / AU-12: requested validity and refusal reason audited, with gaps (POAM-69). Circuit breaker shared with the profile lookup noted. Moved line references corrected. Local evidence only. No control status or percentage changed |
 | 3.17 | 2026-12-27 | OstrichPKI Team | ACME issuance is not repeated (branch `claude/acme-issue-no-retry`, uncommitted, based on `main` @ c70d401). SC-17 / SI-17: a certificate request is sent again only if no connection could be made; POAM-65 gap replaced by its residual (closed pending merge). AU-3: `ca_request_id`. POAM-62 statements updated after the merge ([PR #250](https://github.com/192d-Wing/OstrichPKI/pull/250), merge commit c70d401; live tests green in [run 52168636125](https://github.com/192d-Wing/OstrichPKI/actions/runs/52168636125)). Line references corrected. No control status or percentage changed |
 | 3.18 | 2026-12-27 | OstrichPKI Team | SI-2 / RA-5: `rsa` 0.10.0, RUSTSEC-2023-0071 exception removed (branch `pr/clever-shirley-b09b88`, uncommitted, based on `main` @ f1e62ad). POAM-2026-10-23-09 closed pending merge. No percentage changed |
+| 3.19 | 2026-12-27 | OstrichPKI Team | Interrupted ACME orders (SC-17, SI-17, AU-3, AU-12; CP-10 note, status unchanged): POAM-2026-10-23-68 closed pending merge, residual recorded. POAM-09, -23 and -65 closed; statements for PR #248, PR #251 and PR #252 updated after their merges. No control status or percentage changed. Branch `claude/acme-stuck-orders`, uncommitted, based on `main` @ 7085863 |
 
 ---
 

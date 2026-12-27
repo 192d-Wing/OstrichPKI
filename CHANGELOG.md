@@ -103,6 +103,21 @@ Closes POAM-2026-10-23-09. 0.10.0 is the first release that fixes the Marvin tim
   encoded key compared with AWS-LC's own encoding.
 - **NIST 800-53**: SI-2, RA-5, SI-10, SC-13, CM-7. **NIAP PP-CA**: FIA_UAU.1, FCS_COP.1
 
+#### ACME orders no longer stay `processing` after a restart
+
+If acme-server stopped while a certificate was being issued, the order stayed `processing` forever.
+acme-server now looks for orders that have been `processing` for more than 10 minutes, at startup and
+every minute, and makes them `invalid` (`valid` if the certificate was already stored).
+Closes POAM-2026-10-23-68.
+
+- Each one gets a failed `finalize_order` audit record with `reason` `issuance_interrupted`. Its
+  `issued_certificate_ids` lists certificates the CA issued for the order all the same; revoke them.
+- One issuance can take at most 5 minutes; after that the order fails.
+- An answer from the CA that arrives after that no longer makes the order `valid`.
+- Upgrading: 0.17.0 and earlier left every failed order `processing`. They are closed at up to
+  100 a minute per replica, and each one that becomes `invalid` is audited.
+- **NIST 800-53**: SI-17, CP-10, AU-12. **NIAP PP-CA**: FDP_CER_EXT.1, FAU_GEN.1. **RFC 8555** §7.1.6
+
 #### Session timeouts are checked at startup
 
 ##### ostrich-web-ui, ostrich-npe-portal

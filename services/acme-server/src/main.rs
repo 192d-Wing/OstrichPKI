@@ -201,6 +201,10 @@ async fn main() -> Result<()> {
     .with_challenge_options(args.http01_port, args.allow_private_ip_domains)
     .with_dns01_resolvers(args.dns01_resolver_ips().to_vec());
 
+    // Close orders left "processing" by a crash or restart, now and every
+    // minute. NIST 800-53: SI-17, CP-10.
+    tokio::spawn(ostrich_acme::rest::run_order_recovery(state.clone()));
+
     // Create REST API router
     let app = ostrich_acme::rest::create_router(state);
 

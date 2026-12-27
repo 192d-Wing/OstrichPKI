@@ -1,6 +1,6 @@
 # OstrichPKI Administrative Guidance
 
-**Document Version:** 1.9
+**Document Version:** 1.10
 **Last Updated:** 2026-12-27
 **NIAP Reference:** AGD_OPE.1 - Operational User Guidance
 **Audience:** CA Administrators, Operations Staff, Security Officers
@@ -571,10 +571,25 @@ automatically:
    finish after acme-server has stopped waiting.
 3. Revoke that certificate ([Section 4.2](#42-certificate-revocation)).
 
-If acme-server stops during issuance, the order stays `processing` and does not
-recover (POAM-2026-10-23-68), and there is no `finalize_order` record. Use the
-order's database id (`acme_orders.id`) as the `request_id` in step 2; the client
-places a new order here too.
+**Interrupted orders.** If acme-server stops during issuance, or cannot write the
+audit record of a failed issuance, the order stays `processing` until a running
+acme-server closes it, at startup or in a check every minute, once it has been
+`processing` for more than 10 minutes. The order becomes `invalid` and the client
+places a new one. Its `finalize_order` record has outcome
+Failure and `reason` `issuance_interrupted`:
+
+- Revoke every certificate listed in `issued_certificate_ids`
+  ([Section 4.2](#42-certificate-revocation)). The CA issued them, but the client
+  never got them. Nothing revokes them automatically.
+- If the list is empty, also do steps 1 to 3 with `ca_request_id`: a certificate
+  the CA stored after the order was closed is not listed.
+- One order can have more than one `finalize_order` Failure record, if closing it
+  failed after the first was written.
+
+After an upgrade from 0.17.0 or earlier, expect many of these records: those
+versions left every failed order `processing`. The backlog closes at up to 100
+orders a minute per acme-server replica. An order that already has its certificate
+becomes `valid` instead; that is written to the log, not to the audit log.
 
 ---
 
@@ -1532,3 +1547,4 @@ Complete this checklist before placing OstrichPKI into production:
 | 1.7 | 2026-12-27 | OstrichPKI Team | New Section 3.8 upgrade checks (dates past year 9999 in `acme_orders`, session timeouts); Appendix B.5: web-ui and npe-portal timeout settings and startup limits. Branch `claude/advisory-remediation-2026-12`, uncommitted, based on `main` @ 08ec083 |
 | 1.8 | 2026-12-27 | OstrichPKI Team | Section 3.8: corrected the reason given for setting out-of-range `acme_orders` dates to `NULL` (the columns are now used for issuance); new item 3 with the upgrade order (ca-server first, then every acme-server replica), withheld certificates, the rules for requested dates and failed orders (POAM-2026-10-23-62). Branch `claude/acme-requested-validity`, uncommitted, based on `main` @ 7dc9f8c |
 | 1.9 | 2026-12-27 | OstrichPKI Team | Section 3.8 "Failed orders": certificate requests are no longer repeated after a lost answer; how to find and revoke a certificate through `ca_request_id` (POAM-2026-10-23-65). Branch `claude/acme-issue-no-retry`, uncommitted, based on `main` @ c70d401 |
+| 1.10 | 2026-12-27 | OstrichPKI Team | Section 3.8 "Failed orders": interrupted orders are now closed and audited; which certificates to revoke; backlog after an upgrade (POAM-2026-10-23-68). Branch `claude/acme-stuck-orders`, uncommitted, based on `main` @ 7085863 |

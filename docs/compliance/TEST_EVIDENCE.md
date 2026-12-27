@@ -1,9 +1,9 @@
 # OstrichPKI Test Evidence Package
 
-**Document Version:** 2.16
+**Document Version:** 2.17
 **Last Updated:** 2026-12-27
 **NIAP Reference:** ATE_COV.1, ATE_FUN.1, ATE_IND.2
-**Total Tests:** 256 unit tests passing (January 2026 baseline). Latest recorded run: 2026-12-27, see §2.23 (CI-form unit tests, local). Latest recorded CI live run: 2026-12-27, PR #250, live DB + SoftHSM job green (§2.21)
+**Total Tests:** 256 unit tests passing (January 2026 baseline). Latest recorded run: 2026-12-27, see §2.24 (CI-form unit tests, local). Latest recorded CI live run: 2026-12-27, `main` @ 7085863 (PR #252), live DB + SoftHSM job green (§2.23)
 
 ---
 
@@ -1187,7 +1187,7 @@ group) were fixed in round 1; QA-003 is POAM-2026-10-23-61.
 
 ### 2.20 Test Run 2026-12-27 (Advisory remediation and chrono to jiff migration)
 
-**Scope:** branch `claude/advisory-remediation-2026-12`, uncommitted, based on `main` @ 08ec083 (run record
+**Scope:** [PR #248](https://github.com/192d-Wing/OstrichPKI/pull/248), merge commit 7dc9f8c (run record
 `target/agent-workflow/20261227-advisory-remediation/`). Dependency updates for the advisories that failed the dependency gate
 and the Web UI audit on `main`; `chrono` replaced by `jiff` behind
 `ostrich_common::time::UtcDateTime`; `oauth2` and the async-nats `nkeys`
@@ -1207,11 +1207,12 @@ macOS. Only the rows marked "scribe" were re-run by the compliance scribe.
 | Mutations | 11 code mutations (QA) | PASS | 11 / 11 caught |
 | Fuzz build | cargo-fuzz on nightly (QA) | PASS | 12 / 12 targets build; no fuzz run recorded |
 | Cargo advisories | `cargo audit --deny warnings` (scribe) | PASS | exit 0; 1691 advisories, 607 crates, no new ignore |
-| Cargo policy | `cargo deny check` 0.22.3, scratch configuration without `git-fetch-with-cli` | PASS (not the CI form) | The repository's own configuration was NOT RUN; CI pins 0.20.2 |
+| Cargo policy | `cargo deny check` 0.22.3, scratch configuration without `git-fetch-with-cli` | PASS (not the CI form) | The repository's own configuration passed in CI, which pins 0.20.2 (row below) |
 | Web UI advisories | `pnpm audit --prod --audit-level=high` (scribe) | PASS | exit 0, also while 7 development-scope advisories were open (POAM-2026-10-23-42 (b)) |
 | Web UI full audit | `pnpm audit` (orchestrator and scribe, pnpm 9.15.9) | PASS | "No known vulnerabilities found" after the `vite`, `cross-spawn`, `minimatch` and `semver` updates; 7 before (2 critical, 2 high, 3 moderate) |
 | Web UI build | Frozen install, typecheck, lint, build (orchestrator, pnpm 9.15.9, scratch copy) | PASS | all exit 0 |
-| Live Postgres and NATS, `integration-db.yml`, PKCS#11 suite, Docker and Linux builds, a real rolling upgrade, any CI run | - | **NOT RUN** | The PR runs are the first CI evidence |
+| CI on the pull request (head ceb9a31) | Live tests with Postgres and SoftHSM [run 52085022071](https://github.com/192d-Wing/OstrichPKI/actions/runs/52085022071); CI [run 52085022144](https://github.com/192d-Wing/OstrichPKI/actions/runs/52085022144); `audit.yml` [run 52085022086](https://github.com/192d-Wing/OstrichPKI/actions/runs/52085022086); PKCS#11 suite [run 52085022125](https://github.com/192d-Wing/OstrichPKI/actions/runs/52085022125) | PASS | All 22 checks green. Read by the scribe on GitHub |
+| Live NATS, a real rolling upgrade | - | **NOT RUN** | - |
 
 **Main new tests:** `timestamp_contract_tests` in `ostrich-common`, `-x509`,
 `-db`, `-audit`, `-acme`, `-ca`, `-est`, `-kra`, `-ocsp` and `-scms`;
@@ -1265,7 +1266,7 @@ answer on a finished order, or an ACME audit record in the live test.
 
 ### 2.22 Test Run 2026-12-27 (ACME issuance is not repeated, POAM-65)
 
-**Scope:** branch `claude/acme-issue-no-retry`, uncommitted, based on `main` @ c70d401. acme-server sends a
+**Scope:** [PR #251](https://github.com/192d-Wing/OstrichPKI/pull/251), merge commit f1e62ad. acme-server sends a
 certificate request again only when no connection to the CA could be made.
 **Sources:** orchestrator runs; rows marked "scribe" were re-run by the compliance
 scribe. Host: macOS.
@@ -1276,7 +1277,8 @@ scribe. Host: macOS.
 | ACME unit tests (scribe) | `cargo test -p ostrich-acme --lib --locked` | PASS | 135 passed, 0 failed, 0 ignored (136 with the test added after the review) |
 | Mutations (orchestrator) | Issuance through `with_retry` again; connect retry disabled | PASS | With `with_retry` the CA gets 2 or 3 requests and the tests fail; without the connect retry `issuance_waits_for_a_ca_that_cannot_be_reached` fails |
 | Live: audit link | `ca_grpc_audit_e2e`, Postgres 16, **modified scratch copy** (software CA key, HSM-key check off) | PASS (not the CI form) | `ca_request_id` of the failed order equals `request_id` in the CA record; fails with a wrong id |
-| Any CI run of this change; a lost answer from a real CA; the same over mTLS | - | **NOT RUN** | - |
+| CI on the pull request (head cfd217c) | Live tests with Postgres and SoftHSM, unmodified, [run 52172377897](https://github.com/192d-Wing/OstrichPKI/actions/runs/52172377897); CI [run 52172377915](https://github.com/192d-Wing/OstrichPKI/actions/runs/52172377915) | PASS | All 18 checks green; `grpc_handlers_record_verified_peer_as_audit_actor`, which holds the audit-link check, ok (job log read by the scribe) |
+| A lost answer from a real CA; the retry tests over mTLS | - | **NOT RUN** | - |
 
 **New tests:** `issuance_is_not_repeated_after_the_ca_has_the_request` (the CA never
 answers, or answers `UNAVAILABLE`: one request arrives),
@@ -1291,8 +1293,8 @@ broken-connection cases guard against widening the retry rule.
 ### 2.23 Test Run 2026-12-27 (rsa 0.10.0)
 
 **Scope:** `rsa` 0.9.10 → 0.10.0 in tests and benches; `ostrich-acme` encodes RSA
-account keys without `rsa` (RUSTSEC-2023-0071, POAM-2026-10-23-09). Branch `pr/clever-shirley-b09b88`, uncommitted, based on `main` @ f1e62ad.
-Host: macOS, local only.
+account keys without `rsa` (RUSTSEC-2023-0071, POAM-2026-10-23-09). [PR #252](https://github.com/192d-Wing/OstrichPKI/pull/252), merge commit 7085863.
+Host: macOS; the last row is CI.
 
 | Suite | Result |
 |-------|--------|
@@ -1301,6 +1303,7 @@ Host: macOS, local only.
 | `pkcs11_integration_test`, SoftHSM 2.7.0, throwaway token | 28 passed, 0 failed, 1 ignored |
 | Other integration tests | 11 failed, all connection refused (no live ACME, CA, EST or OCSP server); every other test that ran passed; 30 ignored |
 | `crypto_benchmarks` smoke run (RSA signing, RSA verification, SHA-256) | exit 0 |
+| CI on the pull request (head 1d42341) | all 22 checks green: CI [run 52175585000](https://github.com/192d-Wing/OstrichPKI/actions/runs/52175585000), `audit.yml` [run 52175584963](https://github.com/192d-Wing/OstrichPKI/actions/runs/52175584963), live tests [run 52175585148](https://github.com/192d-Wing/OstrichPKI/actions/runs/52175585148), PKCS#11 suite [run 52175584957](https://github.com/192d-Wing/OstrichPKI/actions/runs/52175584957); also green on `main` @ 7085863: [run 52178334712](https://github.com/192d-Wing/OstrichPKI/actions/runs/52178334712) (live tests) |
 
 **New tests:**
 
@@ -1311,7 +1314,30 @@ Host: macOS, local only.
 - `acme_full_flow_test::test_build_csr_der_is_valid`: offline check of the CSR
   helper, now built with `rcgen`
 
-**Not run:** the live ACME issuance flow, RSA key generation benchmarks, doc tests, CI.
+**Not run:** the live ACME issuance flow, RSA key generation benchmarks, doc tests.
+
+### 2.24 Test Run 2026-12-27 (Interrupted ACME orders are closed, POAM-68)
+
+**Scope:** branch `claude/acme-stuck-orders`, uncommitted, based on `main` @ 7085863. acme-server closes orders
+left `processing` by an interrupted issuance.
+**Sources:** coordinator reports; rows marked "scribe" were re-run by the compliance
+scribe. Host: macOS.
+
+| Gate | Command | Result | Counts / detail |
+|------|---------|--------|-----------------|
+| Workspace unit tests (CI form) | `cargo test --workspace --lib --bins --exclude ostrich-fuzz` | 1112 passed, 0 failed, 1 ignored | Coordinator |
+| ACME unit tests (scribe) | `cargo test -p ostrich-acme --lib --locked` | PASS | 142 passed, 0 failed, 0 ignored |
+| Live: order recovery | `ca_grpc_audit_e2e`, Postgres 16, **modified scratch copy** (software CA key, HSM-key check off) | PASS (not the CI form) | A recent order is untouched; an order that cannot be audited is not closed; two recovery runs at once close an old order once, with one audit record; a late `complete_order` fails; an order with a stored certificate becomes `valid`; the audit record names the certificate the CA issued |
+| Two acme-server processes, 130 stuck orders | By hand | PASS, **before the last code changes** | All closed, one audit record each; a recent order untouched. Not repeated after `issue_for_order` began to audit before it closes the order and the 5-minute limit moved to the CA request |
+| Any CI run of this change; a crash of acme-server during a real issuance | - | **NOT RUN** | - |
+
+**New tests:** `interrupted_order_audit_event_leads_to_the_ca_record` in
+`ostrich-acme`; the recovery steps in `acme_order_validity_is_honoured`
+(`ca_grpc_audit_e2e`).
+
+**Known limits:** the live test sets the order status and age in the database; it does
+not stop a server. No test covers the 5-minute limit on a CA request, or a failed
+audit write in `issue_for_order`.
 
 ---
 
@@ -1948,3 +1974,4 @@ cargo tarpaulin --workspace --out Html --output-dir coverage/
 | 2.14 | 2026-12-27 | OstrichPKI Team | Added §2.21, the ACME requested-validity run (branch `claude/acme-requested-validity`, uncommitted, based on `main` @ 7dc9f8c): 132 `ostrich-acme` and 7 validity unit tests (re-run by the scribe); two live tests in a modified scratch copy with a software CA key. The unmodified live tests with SoftHSM, CI and an older CA NOT RUN |
 | 2.15 | 2026-12-27 | OstrichPKI Team | Added §2.22, the ACME issuance retry fix (branch `claude/acme-issue-no-retry`, uncommitted, based on `main` @ c70d401). §2.21: merged as [PR #250](https://github.com/192d-Wing/OstrichPKI/pull/250), merge commit c70d401; the unmodified live tests with SoftHSM passed in [run 52168636125](https://github.com/192d-Wing/OstrichPKI/actions/runs/52168636125). Header updated |
 | 2.16 | 2026-12-27 | OstrichPKI Team | Added §2.23, the `rsa` 0.10.0 run (branch `pr/clever-shirley-b09b88`, uncommitted, based on `main` @ f1e62ad): ACME RS256 JWS tests, SoftHSM suite, dependency gate without RUSTSEC-2023-0071 |
+| 2.17 | 2026-12-27 | OstrichPKI Team | Added §2.24, interrupted ACME orders (POAM-2026-10-23-68; no CI run yet). §2.20, §2.22 and §2.23: CI results of PR #248, PR #251 and PR #252 added. Branch `claude/acme-stuck-orders`, uncommitted, based on `main` @ 7085863 |

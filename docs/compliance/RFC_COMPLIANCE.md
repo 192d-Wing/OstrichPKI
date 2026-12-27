@@ -1,6 +1,6 @@
 # RFC Standards Compliance Matrix
 
-**Document Version:** 2.15
+**Document Version:** 2.16
 **Date:** 2026-12-27
 **OstrichPKI Version:** 0.15.0
 **Compliance Status:** Excellent (85%)
@@ -64,7 +64,7 @@ This document tracks OstrichPKI's compliance with core PKI and protocol RFCs as 
 - ✅ §4.1.2.4 - Issuer: Distinguished Name present with proper RFC 4514 parsing
 - ✅ §4.1.2.5 - Validity: notBefore and notAfter fields; UTCTime through 2049,
   GeneralizedTime from 2050, and `99991231235959Z` held exactly. Evidence
-  (local, 2026-12-27): exact DER bytes in `certificate_validity_der`,
+  (2026-12-27, PR #248): exact DER bytes in `certificate_validity_der`,
   `parsed_certificate_dates` and `validity_past_year_9999_is_an_error`
   ([timestamp_contract_tests.rs](../../crates/ostrich-x509/src/timestamp_contract_tests.rs))
 - ✅ §4.1.2.6 - Subject: Distinguished Name present with proper RFC 4514 parsing
@@ -592,7 +592,7 @@ way. The REST `peer_cert_subject` now delegates to the same function.
 
 **Integration:**
 
-- ACME: [ca_integration.rs:247](../../crates/ostrich-acme/src/ca_integration.rs#L247) (`convert_subject_to_proto`)
+- ACME: [ca_integration.rs:256](../../crates/ostrich-acme/src/ca_integration.rs#L256) (`convert_subject_to_proto`)
 - EST: [ca_integration.rs:302](../../crates/ostrich-est/src/ca_integration.rs#L302) (`convert_subject_to_proto`)
 
 ---
@@ -870,7 +870,7 @@ list previously numbered accounts as §7.1.1 through challenges as §7.1.4).
 - ✅ §7.1.4 - Authorization objects (2026-10-26): a `*.<base>` order
   identifier gets an authorization for `<base>` with `"wildcard": true`; the
   `wildcard` field is omitted unless true (`map_db_authorization_to_service`,
-  rest.rs line 1954; tests `authorization_json_wildcard_only_when_true`,
+  rest.rs line 2057; tests `authorization_json_wildcard_only_when_true`,
   `qa_authorization_json_wildcard_text`). Challenges offered per identifier
   (`AuthzIdentifier::challenge_types`, identifier.rs line 88): dns →
   http-01, dns-01, tls-alpn-01 (dns-01 omitted when `_acme-challenge.<name>.`
@@ -881,7 +881,7 @@ list previously numbered accounts as §7.1.1 through challenges as §7.1.4).
   must never run for its authorization (non-dns-01 on a wildcard
   authorization, non-http-01 on an `ip` authorization, a stored value
   containing `*` from before the fix) is refused by `check_challenge_permitted`
-  (rest.rs line 1298) before any network I/O
+  (rest.rs line 1301) before any network I/O
 - 🟡 §7.1.6 - Status changes: finalize accepts only a `ready`, unexpired order
   whose authorizations are all `valid` and unexpired (see §7.4 Finalizing an
   Order). **Deviation (RFC-006, 2026-10-26 wildcard run; pre-existing):** an
@@ -894,8 +894,10 @@ list previously numbered accounts as §7.1.1 through challenges as §7.1.4).
   own task (`issue_for_order`), so a client that disconnects does not interrupt
   it (no test). The certificate and `valid` are stored in one `UPDATE`
   (`complete_order`), so an `invalid` order carries no certificate.
-  **Still open:** if acme-server stops during issuance, the order stays
-  `processing` (POAM-2026-10-23-68)
+  **Fixed 2026-12-27 (pending merge; POAM-2026-10-23-68):** an order whose issuance
+  was interrupted, for example by a server stop, moves from `processing` to
+  `invalid` after 10 minutes, or to `valid` if its certificate was already stored
+  (0.17.0 and earlier). Evidence and its limits: [TEST_EVIDENCE.md §2.24](TEST_EVIDENCE.md#224-test-run-2026-12-27-interrupted-acme-orders-are-closed-poam-68)
 - **Legacy rows (2026-10-26):** authorizations created before the fix with a
   `*.x` value and `wildcard = false` are not migrated. They fail closed: every
   challenge on them is refused (`malformed`) and finalize refuses their order
@@ -910,7 +912,7 @@ list previously numbered accounts as §7.1.1 through challenges as §7.1.4).
 - [rest.rs:305-424](../../crates/ostrich-acme/src/rest.rs#L305-L424) - Authorizations
 - [rest.rs:464-522](../../crates/ostrich-acme/src/rest.rs#L464-L522) - Challenges
 - `new_order` ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 751), `check_challenge_permitted`
-  (line 1298), `check_order_finalizable` (line 1551) and
+  (line 1301), `check_order_finalizable` (line 1554) and
   [identifier.rs](../../crates/ostrich-acme/src/identifier.rs) - identifier handling (2026-10-26). The four
   line ranges above predate this change and were not re-verified
 
@@ -960,8 +962,8 @@ of identifiers authorized in the order.
 - ✅ Order ownership checked against the authenticated account
 - ✅ All authorizations must be `valid` before issuance (§7.1.6)
 - ✅ **Order state and identifier binding (2026-10-26, branch `claude/acme-wildcard-identifiers`, uncommitted):**
-  `check_order_finalizable` ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 1551, called at
-  line 1735 after the ownership check and before the CSR match and any state
+  `check_order_finalizable` ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 1554, called at
+  line 1838 after the ownership check and before the CSR match and any state
   change) refuses unless the order is `ready` and unexpired
   (`orderNotReady`). It re-applies the newOrder identifier rules to the stored
   identifiers and requires the order's authorizations to match them
@@ -1007,8 +1009,8 @@ of identifiers authorized in the order.
   issues and the others get `orderNotReady`. Evidence: `ca_grpc_audit_e2e`
   checks that a second claim of the same order returns nothing. Its two parallel
   HTTP requests do not reliably collide and are not claimed as evidence
-- ✅ **One finalize sends one certificate request (2026-12-27, pending merge;
-  closes POAM-2026-10-23-65):** acme-server repeats `IssueCertificate` only when
+- ✅ **One finalize sends one certificate request (2026-12-27, PR #251;
+  closed POAM-2026-10-23-65):** acme-server repeats `IssueCertificate` only when
   no connection to the CA could be made (`issue_once`,
   [ca_integration.rs](../../crates/ostrich-acme/src/ca_integration.rs)). If the CA's answer
   is lost, the order becomes `invalid` (§7.1.6) and the client places a new one.
@@ -1059,7 +1061,7 @@ of identifiers authorized in the order.
   (`internal_errors_do_not_leak_detail`, `client_errors_keep_descriptive_detail`).
   **Challenge errors (2026-10-26):** a failed challenge's stored `error` is now
   built by `challenge_error_document`
-  ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 1254) from
+  ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 1257) from
   `Error::error_type()` and `Error::client_detail()`, so it carries a type
   registered in §6.7 and no internal text (previously always `unauthorized`
   with the raw error string). `Error::ChallengeValidation` and
@@ -1091,8 +1093,8 @@ of identifiers authorized in the order.
 
 - ✅ §7.1.6 - Order status: pending → ready → processing → valid, or → invalid
   when issuance fails (2026-12-27, PR #250). Open: expired orders keep
-  their status (RFC-006), and a server stop leaves `processing`
-  (POAM-2026-10-23-68)
+  their status (RFC-006). An order interrupted by a server stop becomes `invalid`
+  (POAM-2026-10-23-68, closed pending merge)
 - ✅ §7.4.1 - newOrder endpoint
 - ✅ §7.4.2 - Authorization resource created
 - ✅ §7.4 - Finalization performs real certificate issuance via CA gRPC service
@@ -1103,8 +1105,8 @@ of identifiers authorized in the order.
 
 - [rest.rs:751](../../crates/ostrich-acme/src/rest.rs#L751) - Order creation (`new_order`)
 - [rest.rs:1081](../../crates/ostrich-acme/src/rest.rs#L1081) - Authorization handling (`get_authorization`)
-- [rest.rs:1660](../../crates/ostrich-acme/src/rest.rs#L1660) - Order finalization with CSR; issues certificate through `AcmeCaClient` (fails closed when CA integration is not configured — no fake certificates)
-- [rest.rs:1807](../../crates/ostrich-acme/src/rest.rs#L1807) - Certificate download: order id → certificate_id → PEM chain from certificate store
+- [rest.rs:1763](../../crates/ostrich-acme/src/rest.rs#L1763) - Order finalization with CSR; issues certificate through `AcmeCaClient` (fails closed when CA integration is not configured — no fake certificates)
+- [rest.rs:1910](../../crates/ostrich-acme/src/rest.rs#L1910) - Certificate download: order id → certificate_id → PEM chain from certificate store
 - [ca_integration.rs](../../crates/ostrich-acme/src/ca_integration.rs) - CA gRPC client (`AcmeCaClient::finalize_order`) updates order with certificate id and "valid" status
 - [services/acme-server/src/main.rs](../../services/acme-server/src/main.rs) - `CA_GRPC_URL` configuration; warns and fails finalization closed when absent. Since 2026-10-25 the CA channel is TLS 1.3 mTLS (`CA_GRPC_CLIENT_CERT_FILE`, `CA_GRPC_CLIENT_KEY_FILE`, `CA_GRPC_CA_CERT_FILE`, optional `CA_GRPC_SERVER_NAME`); `CA_GRPC_INSECURE` plaintext is refused in release builds
 
@@ -1386,7 +1388,7 @@ handling in `new_order` was fixed on 2026-10-26
 - [crates/ostrich-acme/src/identifier.rs](../../crates/ostrich-acme/src/identifier.rs) - `parse_ip`
   (line 179), `is_ipv4_embedded` (line 209), `IP_CHALLENGES` (line 59)
 - [crates/ostrich-acme/src/rest.rs](../../crates/ostrich-acme/src/rest.rs) - `check_challenge_permitted`
-  (line 1298), `check_order_finalizable` (line 1551)
+  (line 1301), `check_order_finalizable` (line 1554)
 - [crates/ostrich-acme/src/validation.rs](../../crates/ostrich-acme/src/validation.rs) - `http01_challenge_url`
   (line 1342), `url_connect_host` (line 1358)
 
@@ -2218,6 +2220,7 @@ consumed by the TAMP messages above.
 | 2.13 | 2026-12-27 | OstrichPKI Team | ACME requested validity (branch `claude/acme-requested-validity`, uncommitted, based on `main` @ 7dc9f8c; run record `target/agent-workflow/20261227-poam-62/`). RFC 8555 §7.4 (both sections) 🟡 Partial → 🟢 Implemented, pending merge and a first CI run; not Compliant (RFC-006, POAM-2026-10-23-65, -68). §7.1.6: a failed issuance ends in `invalid`; a finished order is not reopened; concurrent finalize requests are serialized. Moved line references corrected. Overall percentage and summary table not changed |
 | 2.14 | 2026-12-27 | OstrichPKI Team | RFC 8555 §7.4: a certificate request is not repeated once sent (POAM-2026-10-23-65, closed pending merge; branch `claude/acme-issue-no-retry`, uncommitted, based on `main` @ c70d401). Requested-validity statements updated after the merge ([PR #250](https://github.com/192d-Wing/OstrichPKI/pull/250), merge commit c70d401; [run 52168636125](https://github.com/192d-Wing/OstrichPKI/actions/runs/52168636125)). Still "Implemented", not Compliant (RFC-006, POAM-2026-10-23-68). Line references corrected. No percentage changed |
 | 2.15 | 2026-12-27 | OstrichPKI Team | RFC 8555 §6.2: RSA account-key encoding and RS256 test evidence (branch `pr/clever-shirley-b09b88`, uncommitted, based on `main` @ f1e62ad). No status changed |
+| 2.16 | 2026-12-27 | OstrichPKI Team | RFC 8555 §7.1.6 and §7.4: an order interrupted by a server stop no longer stays `processing` (POAM-2026-10-23-68, closed pending merge). POAM-65 statement updated after PR #251. No status changed. Branch `claude/acme-stuck-orders`, uncommitted, based on `main` @ 7085863 |
 
 ---
 
