@@ -304,16 +304,16 @@ mod tests {
         // SHA-256 base64url encoded should be 43 characters
         assert_eq!(thumbprint.len(), 43);
     }
-}
 
-/// RFC 8410 §4: an Ed25519 SubjectPublicKeyInfo is a fixed 12-byte header
-/// (id-Ed25519, parameters absent) followed by the 32-byte key.
-#[test]
-fn ed25519_spki_fixture_is_rfc8410() {
-    const HEADER: [u8; 12] = [
-        0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
-    ];
-    let spki = generate_test_ed25519_spki();
-    assert_eq!(spki.len(), 44);
-    assert_eq!(spki[..12], HEADER);
+    /// RFC 8410 §4: an Ed25519 SubjectPublicKeyInfo is a fixed 12-byte header
+    /// (id-Ed25519, parameters absent) followed by the 32-byte key.
+    #[test]
+    fn ed25519_spki_fixture_is_rfc8410() {
+        const HEADER: [u8; 12] = [
+            0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+        ];
+        let spki = generate_test_ed25519_spki();
+        assert_eq!(spki.len(), 44);
+        assert_eq!(spki[..12], HEADER);
+    }
 }

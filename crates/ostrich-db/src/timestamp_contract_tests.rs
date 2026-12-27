@@ -7,7 +7,10 @@
 //! - NIST 800-53: AU-8, SA-11 (REST / rolling-upgrade JSON unchanged)
 //! - NIAP PP-CA: FPT_STM.1
 
-use crate::models::*;
+use crate::models::{
+    ApprovalRequestRecord, AuditEvent, BulkEnrollmentJobRecord, Certificate, Crl, NamespaceRecord,
+    SystemConfigRecord,
+};
 
 /// Parse, then re-serialize: must reproduce the literal byte for byte.
 fn assert_json_round_trip<T: serde::Serialize + serde::de::DeserializeOwned>(json: &str) {
