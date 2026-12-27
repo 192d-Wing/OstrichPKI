@@ -1104,7 +1104,7 @@ fn import_rsa_public_key_into_token_with(
     use rsa::pkcs8::DecodePublicKey;
     use rsa::traits::PublicKeyParts;
 
-    let public = rsa::RsaPublicKey::from_public_key_der(spki_der).expect("software SPKI is RSA");
+    let public = rsa::PublicKey::from_public_key_der(spki_der).expect("software SPKI is RSA");
 
     let ctx = Pkcs11::new(get_softhsm_path()).expect("load PKCS#11 module");
     ctx.initialize(CInitializeArgs::new(CInitializeFlags::OS_LOCKING_OK))
@@ -1129,8 +1129,8 @@ fn import_rsa_public_key_into_token_with(
             Attribute::KeyType(CkKeyType::RSA),
             Attribute::Token(true),
             Attribute::Verify(verify),
-            Attribute::Modulus(public.n().to_bytes_be()),
-            Attribute::PublicExponent(public.e().to_bytes_be()),
+            Attribute::Modulus(public.n_bytes().into_vec()),
+            Attribute::PublicExponent(public.e_bytes().into_vec()),
             Attribute::Id(key_id.to_vec()),
             Attribute::Label(label.as_bytes().to_vec()),
         ])

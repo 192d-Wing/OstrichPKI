@@ -139,7 +139,9 @@ instant-acme = { version = "0.8", default-features = false, features = [
 
 # Cryptographic primitives
 ring = "0.17"
-rsa = "0.9"
+# Tests and benches only; production RSA runs in the AWS-LC FIPS module.
+# Keep at >=0.10: 0.9 has RUSTSEC-2023-0071 (Marvin timing side channel).
+rsa = { version = "0.10", features = ["pkcs1v15"] }
 sha2 = "0.10"
 sha3 = "0.10"
 sha1 = "0.10"

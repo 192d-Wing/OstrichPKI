@@ -365,22 +365,86 @@ fn jwk_rsa_to_spki(jwk: &Jwk) -> Result<Vec<u8>> {
     let e_bytes = decode_base64url(e)
         .map_err(|e| Error::Malformed(format!("Invalid RSA exponent encoding: {}", e)))?;
 
-    // Use rsa crate to build public key
-    use rsa::{BigUint, RsaPublicKey};
+    rsa_components_to_spki(&n_bytes, &e_bytes)
+}
 
-    let modulus = BigUint::from_bytes_be(&n_bytes);
-    let exponent = BigUint::from_bytes_be(&e_bytes);
+/// Largest accepted ACME account RSA modulus, in bits.
+///
+/// Bounds the verification cost of an attacker-supplied key. The lower bound
+/// (2048 bits) is enforced by the AWS-LC verifier in `verify_with_spki`.
+const MAX_RSA_MODULUS_BITS: usize = 4096;
 
-    let public_key = RsaPublicKey::new(modulus, exponent)
-        .map_err(|e| Error::Malformed(format!("Invalid RSA public key: {}", e)))?;
+/// Largest accepted RSA public exponent (2^33 - 1).
+const MAX_RSA_PUBLIC_EXPONENT: u64 = (1 << 33) - 1;
 
-    // Encode to SPKI DER
-    use rsa::pkcs8::EncodePublicKey;
-    let spki_der = public_key
-        .to_public_key_der()
-        .map_err(|e| Error::Malformed(format!("Failed to encode RSA SPKI: {}", e)))?;
+/// Check big-endian RSA public components and encode them as SPKI DER
+///
+/// This is encoding only: no RSA arithmetic happens here. The signature check
+/// runs in the AWS-LC FIPS module (`ostrich_crypto::verify_with_spki`).
+///
+/// COMPLIANCE MAPPING:
+/// - NIST 800-53: SI-10 (Information Input Validation) - bounds on the
+///   client-supplied modulus and exponent
+/// - RFC 7518 §6.3.1 - RSA public key JWK parameters
+/// - RFC 8017 §A.1.1 - RSAPublicKey
+/// - RFC 3279 §2.3.1 - rsaEncryption SPKI, parameters NULL
+fn rsa_components_to_spki(n: &[u8], e: &[u8]) -> Result<Vec<u8>> {
+    use der::{
+        Encode,
+        asn1::{AnyRef, BitString, UintRef},
+    };
+    use spki::{AlgorithmIdentifier, ObjectIdentifier, SubjectPublicKeyInfo};
 
-    Ok(spki_der.as_bytes().to_vec())
+    let invalid = |reason: &str| Error::Malformed(format!("Invalid RSA public key: {}", reason));
+
+    // UintRef drops leading zero octets, so lengths below are minimal.
+    let modulus = UintRef::new(n).map_err(|e| invalid(&e.to_string()))?;
+    let public_exponent = UintRef::new(e).map_err(|e| invalid(&e.to_string()))?;
+    let n = modulus.as_bytes();
+    let e = public_exponent.as_bytes();
+
+    let top_octet = n.first().copied().unwrap_or(0);
+    let modulus_bits = (n.len() * 8).saturating_sub(top_octet.leading_zeros() as usize);
+    if modulus_bits > MAX_RSA_MODULUS_BITS {
+        return Err(invalid("modulus too large"));
+    }
+    if n.last().is_none_or(|b| b & 1 == 0) {
+        return Err(invalid("modulus must be odd"));
+    }
+
+    if e.len() > size_of::<u64>() {
+        return Err(invalid("public exponent too large"));
+    }
+    let exponent = e.iter().fold(0u64, |acc, b| (acc << 8) | u64::from(*b));
+    if exponent > MAX_RSA_PUBLIC_EXPONENT {
+        return Err(invalid("public exponent too large"));
+    }
+    if exponent < 3 || exponent & 1 == 0 {
+        return Err(invalid("public exponent must be odd and at least 3"));
+    }
+    // Minimal big-endian integers order by length, then by octets.
+    if (e.len(), e) >= (n.len(), n) {
+        return Err(invalid("public exponent must be smaller than the modulus"));
+    }
+
+    let rsa_public_key = pkcs1::RsaPublicKey {
+        modulus,
+        public_exponent,
+    }
+    .to_der()
+    .map_err(|e| Error::Malformed(format!("Failed to encode RSA public key: {}", e)))?;
+
+    let spki = SubjectPublicKeyInfo {
+        algorithm: AlgorithmIdentifier {
+            oid: ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.1"), // rsaEncryption
+            parameters: Some(AnyRef::NULL),
+        },
+        subject_public_key: BitString::from_bytes(&rsa_public_key)
+            .map_err(|e| Error::Malformed(format!("Failed to create BitString: {}", e)))?,
+    };
+
+    spki.to_der()
+        .map_err(|e| Error::Malformed(format!("Failed to encode RSA SPKI: {}", e)))
 }
 
 /// Convert EC JWK to SPKI DER
@@ -563,5 +627,178 @@ mod tests {
         let thumbprint = compute_jwk_thumbprint(&jwk).unwrap();
         assert!(!thumbprint.is_empty());
         assert!(!thumbprint.contains('='));
+    }
+
+    // --- RSA account-key JWS verification (RFC 8555 §6.2, RFC 7518 §3.3) ---
+    //
+    // COMPLIANCE MAPPING:
+    // - NIST 800-53: SA-11 (Developer Testing), SI-10, IA-5
+    // - NIAP PP-CA: FIA_UAU.1, FCS_COP.1
+
+    use aws_lc_rs::encoding::AsDer;
+    use aws_lc_rs::rsa::{KeyPair, KeySize};
+    use aws_lc_rs::signature::KeyPair as _;
+
+    /// 2^16 + 1, the usual RSA public exponent.
+    const E_65537: [u8; 3] = [0x01, 0x00, 0x01];
+
+    fn rsa_jwk(n: &[u8], e: &[u8]) -> Jwk {
+        Jwk {
+            kty: "RSA".to_string(),
+            alg: Some("RS256".to_string()),
+            key_use: None,
+            n: Some(encode_base64url(n)),
+            e: Some(encode_base64url(e)),
+            crv: None,
+            x: None,
+            y: None,
+        }
+    }
+
+    /// JWK (n, e) of an AWS-LC key pair.
+    fn jwk_of(key: &KeyPair) -> Jwk {
+        let public = key.public_key();
+        rsa_jwk(
+            public.modulus().big_endian_without_leading_zero(),
+            public.exponent().big_endian_without_leading_zero(),
+        )
+    }
+
+    /// RS256 JWS over `payload`, signed the way an ACME client does it.
+    fn sign_rs256(key: &KeyPair, payload: &str) -> JwsEnvelope {
+        let protected = encode_base64url(
+            br#"{"alg":"RS256","nonce":"n","url":"https://acme.test/new-account"}"#,
+        );
+        let payload = encode_base64url(payload.as_bytes());
+        let mut signature = vec![0u8; key.public_modulus_len()];
+        key.sign(
+            &aws_lc_rs::signature::RSA_PKCS1_SHA256,
+            &aws_lc_rs::rand::SystemRandom::new(),
+            format!("{protected}.{payload}").as_bytes(),
+            &mut signature,
+        )
+        .unwrap();
+        JwsEnvelope {
+            protected,
+            payload,
+            signature: encode_base64url(&signature),
+        }
+    }
+
+    async fn verify(jws: &JwsEnvelope, jwk: &Jwk) -> Result<bool> {
+        let header = decode_protected_header(&jws.protected).unwrap();
+        let provider: Arc<dyn CryptoProvider> =
+            Arc::new(ostrich_crypto::software::SoftwareProvider::new());
+        verify_jws_with_jwk(jws, &header, jwk, &provider).await
+    }
+
+    #[tokio::test]
+    async fn test_rs256_jws_valid_signature_accepted() {
+        for size in [KeySize::Rsa2048, KeySize::Rsa3072, KeySize::Rsa4096] {
+            let key = KeyPair::generate(size).unwrap();
+            let jws = sign_rs256(&key, r#"{"termsOfServiceAgreed":true}"#);
+            assert!(verify(&jws, &jwk_of(&key)).await.unwrap(), "{size:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn test_rs256_jws_tampering_rejected() {
+        let key = KeyPair::generate(KeySize::Rsa2048).unwrap();
+        let jwk = jwk_of(&key);
+        let jws = sign_rs256(&key, r#"{"termsOfServiceAgreed":true}"#);
+
+        let mut payload = jws.clone();
+        payload.payload = encode_base64url(br#"{"termsOfServiceAgreed":false}"#);
+        assert!(!verify(&payload, &jwk).await.unwrap());
+
+        let mut header = jws.clone();
+        header.protected = encode_base64url(
+            br#"{"alg":"RS256","nonce":"other","url":"https://acme.test/new-account"}"#,
+        );
+        assert!(!verify(&header, &jwk).await.unwrap());
+
+        let mut signature = jws.clone();
+        let mut bytes = decode_base64url(&jws.signature).unwrap();
+        bytes[100] ^= 0x01;
+        signature.signature = encode_base64url(&bytes);
+        assert!(!verify(&signature, &jwk).await.unwrap());
+
+        let other_key = KeyPair::generate(KeySize::Rsa2048).unwrap();
+        assert!(!verify(&jws, &jwk_of(&other_key)).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn test_rs256_jws_undersized_key_rejected() {
+        // Fixed vector from OpenSSL 4.1.1: `openssl dgst -sha256 -verify` accepts
+        // this signature, so the 1024-bit key size is the only reason to refuse it.
+        let jwk = Jwk {
+            n: Some("rsrdsbVADJVSgz_ViP54515YRO2T5eOS-BsfTi_j8-749CdnhE-HWfS7j9tQ-soWX6ZAQMrtIrsFSQswhl-rFvFTw9UM1yp1Sc3QNZQxLzqDFFnws-TTw9X3dbTTeDTvbp309cgX319IpzvGIivUY-lGEMx0GI1QIREspFqM8h8".to_string()),
+            ..rsa_jwk(&[], &E_65537)
+        };
+        let jws = JwsEnvelope {
+            protected: encode_base64url(
+                br#"{"alg":"RS256","nonce":"n","url":"https://acme.test/new-account"}"#,
+            ),
+            payload: encode_base64url(b"{}"),
+            signature: "S5is6G8rIGYz1gSKdNIWQf1d7ptqQMXD7duoniA9IZb92yGg79CvVGfzCgz9JXvVezBiMms9JwFW8BiBVlIyZ_4j_AVnQxpBnkw1oGBGlf6b9_BlKIqboEGWG5KoFUS-V0580trdAFC455kWs5tu85RFlznINHT94Gu_Mt8UOrY".to_string(),
+        };
+        assert!(!verify(&jws, &jwk).await.unwrap());
+    }
+
+    #[test]
+    fn test_rsa_jwk_spki_matches_aws_lc_encoding() {
+        // AWS-LC encodes the same key independently; the DER must be identical.
+        let key = KeyPair::generate(KeySize::Rsa2048).unwrap();
+        let expected = key.public_key().as_der().unwrap();
+        assert_eq!(jwk_to_spki_der(&jwk_of(&key)).unwrap(), expected.as_ref());
+
+        // Leading zero octets do not change the integer or its DER.
+        let public = key.public_key();
+        let mut n = vec![0u8; 2];
+        n.extend_from_slice(public.modulus().big_endian_without_leading_zero());
+        let padded = rsa_components_to_spki(&n, &[0, 1, 0, 1]).unwrap();
+        assert_eq!(padded, expected.as_ref());
+    }
+
+    #[test]
+    fn test_rsa_components_bounds() {
+        // (n, e) as odd 2048-bit modulus unless the case says otherwise.
+        let odd = vec![0xFFu8; 256];
+        let mut even = odd.clone();
+        even[255] = 0xFE;
+        let bits_4096 = vec![0xFFu8; 512];
+        let mut bits_4097 = vec![0x01u8];
+        bits_4097.extend_from_slice(&bits_4096);
+        let max_e = MAX_RSA_PUBLIC_EXPONENT.to_be_bytes();
+        let over_max_e = (MAX_RSA_PUBLIC_EXPONENT + 2).to_be_bytes();
+
+        for (n, e) in [
+            (&odd, &E_65537[..]),
+            (&odd, &[3][..]),
+            (&odd, &max_e[..]),
+            (&bits_4096, &E_65537[..]),
+        ] {
+            assert!(rsa_components_to_spki(n, e).is_ok(), "{} {e:?}", n.len());
+        }
+
+        for (case, n, e) in [
+            ("empty modulus", &[][..], &E_65537[..]),
+            ("zero modulus", &[0, 0][..], &E_65537[..]),
+            ("even modulus", &even[..], &E_65537[..]),
+            ("4097-bit modulus", &bits_4097[..], &E_65537[..]),
+            ("empty exponent", &odd[..], &[][..]),
+            ("zero exponent", &odd[..], &[0][..]),
+            ("exponent 1", &odd[..], &[1][..]),
+            ("even exponent", &odd[..], &[1, 0, 0][..]),
+            ("exponent above 2^33 - 1", &odd[..], &over_max_e[..]),
+            ("exponent above 64 bits", &odd[..], &[0xFF; 9][..]),
+            ("exponent equal to modulus", &[5][..], &[5][..]),
+            ("exponent above modulus", &[5][..], &E_65537[..]),
+        ] {
+            assert!(
+                matches!(rsa_components_to_spki(n, e), Err(Error::Malformed(_))),
+                "{case}"
+            );
+        }
     }
 }

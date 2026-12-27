@@ -32,9 +32,10 @@ use base64::Engine;
 use rsa::pkcs1v15::SigningKey;
 use rsa::signature::{SignatureEncoding, Signer};
 use rsa::traits::PublicKeyParts;
-use rsa::RsaPrivateKey;
+use rsa::PrivateKey;
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
+// rsa 0.10 uses digest 0.11; the workspace `sha2` is still digest 0.10.
+use rsa::sha2::{Digest, Sha256};
 use std::time::{Duration, Instant};
 
 // =============================================================================
@@ -136,11 +137,10 @@ struct AcmeClient {
 impl AcmeClient {
     fn new(base_url: String) -> Self {
         println!("[acme-client] generating RSA-2048 account key...");
-        let private_key =
-            RsaPrivateKey::new(&mut rand::thread_rng(), 2048).expect("RSA keygen failed");
+        let private_key = PrivateKey::new(&mut rand::rng(), 2048).expect("RSA keygen failed");
         let public_key = private_key.to_public_key();
-        let jwk_n = URL_SAFE_NO_PAD.encode(public_key.n().to_bytes_be());
-        let jwk_e = URL_SAFE_NO_PAD.encode(public_key.e().to_bytes_be());
+        let jwk_n = URL_SAFE_NO_PAD.encode(public_key.n_bytes());
+        let jwk_e = URL_SAFE_NO_PAD.encode(public_key.e_bytes());
 
         Self {
             http: reqwest::Client::new(),
@@ -385,40 +385,56 @@ async fn start_http01_responder(
 }
 
 // =============================================================================
-// CSR generation (PKCS#10 via x509-cert builder, RSA-2048 certificate key)
+// CSR generation (PKCS#10 via rcgen, RSA-2048 certificate key)
 // =============================================================================
 
 /// Build a DER-encoded CSR with CN=localhost and SAN DNS:localhost, signed
 /// with a SEPARATE RSA-2048 certificate key (never the account key - RFC 8555
 /// §11.1 forbids reusing the account key for certificates).
 fn build_csr_der(identifier: &str) -> Vec<u8> {
-    use std::str::FromStr;
-    use x509_cert::builder::{Builder, RequestBuilder};
-    use x509_cert::der::asn1::Ia5String;
-    use x509_cert::der::Encode;
-    use x509_cert::ext::pkix::name::GeneralName;
-    use x509_cert::ext::pkix::SubjectAltName;
-    use x509_cert::name::Name;
+    use rcgen::{CertificateParams, DnType, KeyPair, PKCS_RSA_SHA256};
+    use rsa::pkcs8::EncodePrivateKey;
 
     println!("[acme-client] generating RSA-2048 certificate key + CSR...");
-    let cert_key =
-        RsaPrivateKey::new(&mut rand::thread_rng(), 2048).expect("certificate RSA keygen failed");
-    let csr_signer = SigningKey::<Sha256>::new(cert_key);
+    let cert_key = PrivateKey::new(&mut rand::rng(), 2048).expect("certificate RSA keygen failed");
+    let cert_key_der = cert_key.to_pkcs8_der().expect("PKCS#8 encoding failed");
+    let csr_signer = KeyPair::from_pkcs8_der_and_sign_algo(
+        &cert_key_der.as_bytes().to_vec().into(),
+        &PKCS_RSA_SHA256,
+    )
+    .expect("CSR signing key");
 
-    let subject = Name::from_str(&format!("CN={}", identifier)).expect("invalid subject DN");
-    let mut builder = RequestBuilder::new(subject, &csr_signer).expect("CSR builder");
     // RFC 8555 §7.4: CSR MUST contain the order identifiers as SANs
     // (the acme-default profile requires a SAN).
-    builder
-        .add_extension(&SubjectAltName(vec![GeneralName::DnsName(
-            Ia5String::new(identifier).expect("invalid DNS name"),
-        )]))
-        .expect("add SAN extension");
+    let mut params = CertificateParams::new(vec![identifier.to_string()]).expect("invalid SAN");
+    params
+        .distinguished_name
+        .push(DnType::CommonName, identifier);
+    params
+        .serialize_request(&csr_signer)
+        .expect("CSR signing failed")
+        .der()
+        .to_vec()
+}
 
-    let csr = builder
-        .build::<rsa::pkcs1v15::Signature>()
-        .expect("CSR signing failed");
-    csr.to_der().expect("CSR DER encoding failed")
+/// Offline check of the CSR helper: it parses, its signature verifies and it
+/// carries the order identifier as a SAN.
+///
+/// COMPLIANCE MAPPING:
+/// - NIST 800-53: SA-11 (Developer Testing)
+/// - RFC 8555 §7.4, RFC 2986 §4
+#[tokio::test]
+async fn test_build_csr_der_is_valid() {
+    let der = build_csr_der("localhost");
+    let csr = ostrich_x509::parser::parse_csr(&der).expect("CSR parses");
+    let provider: std::sync::Arc<dyn ostrich_crypto::CryptoProvider> =
+        std::sync::Arc::new(ostrich_crypto::software::SoftwareProvider::new());
+    assert!(ostrich_x509::parser::verify_csr_signature(&csr, &provider)
+        .await
+        .expect("CSR signature check runs"));
+    // dNSName [2] IA5String "localhost"
+    let san = [&[0x82, 0x09][..], b"localhost"].concat();
+    assert!(der.windows(san.len()).any(|w| w == san));
 }
 
 // =============================================================================

@@ -88,6 +88,21 @@ proxy between acme-server and the CA to retry requests. Closes POAM-2026-10-23-6
 
 - **NIST 800-53**: SC-17, SI-17, AU-3. **NIAP PP-CA**: FDP_CER_EXT.1, FAU_GEN.1
 
+#### RUSTSEC-2023-0071: rsa 0.9.10 -> 0.10.0, exception removed
+
+Closes POAM-2026-10-23-09. 0.10.0 is the first release that fixes the Marvin timing side channel
+(GHSA-c38w-74pg-36hr).
+
+- **ostrich-acme** no longer depends on `rsa`. It encodes RSA account keys with `pkcs1` and `spki`,
+  which the workspace already used, so no shipped binary links `rsa`. The accepted keys are
+  unchanged: odd modulus of at most 4096 bits, odd exponent from 3 to 2^33 - 1. Keys under 2048 bits
+  still fail signature verification in AWS-LC. (`rsa` 0.10 would have raised the maximum to 8192.)
+- **rsa** 0.10.0 remains for tests and benches only.
+- RUSTSEC-2023-0071 is removed from `.cargo/audit.toml` and `deny.toml`; 2 exceptions remain.
+- New ACME tests: RS256 requests with valid, tampered and undersized keys, key bounds, and the
+  encoded key compared with AWS-LC's own encoding.
+- **NIST 800-53**: SI-2, RA-5, SI-10, SC-13, CM-7. **NIAP PP-CA**: FIA_UAU.1, FCS_COP.1
+
 #### Session timeouts are checked at startup
 
 ##### ostrich-web-ui, ostrich-npe-portal

@@ -31,7 +31,8 @@ serde_json = { workspace = true }
 uuid = { workspace = true }
 
 # Cryptography (for JWS validation and CSR parsing)
-rsa = { workspace = true }
+# RFC 8017 RSAPublicKey DER for account JWKs - encoding only, no RSA arithmetic.
+pkcs1 = { workspace = true }
 sha2 = { workspace = true }
 der = { workspace = true }
 spki = { workspace = true }
@@ -54,5 +55,7 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+# RSA account-key generation and signing for the JWS tests.
+aws-lc-rs = { workspace = true }
 # MemoryAuditSink for new_order audit unit tests
 ostrich-audit = { workspace = true, features = ["testing"] }

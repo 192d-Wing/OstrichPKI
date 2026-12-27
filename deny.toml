@@ -36,7 +36,6 @@ unmaintained = "all"
 yanked = "deny"
 # Mirror of .cargo/audit.toml - see that file for the full triage notes.
 ignore = [
-    { id = "RUSTSEC-2023-0071", reason = "rsa Marvin timing side-channel; no patched release. Production use is ostrich-acme only (jws.rs builds an RsaPublicKey from an ACME account JWK and encodes SPKI for JWS verification; public-key data only). This is the only production path to rsa; private-key use is limited to ephemeral test-only keys in tests/benches. No RSA decryption oracle is exposed and no production secret flows through the affected operations. Risk accepted; POAM-2026-10-23-09." },
     { id = "RUSTSEC-2024-0436", reason = "paste unmaintained; transitive build-time proc-macro via cryptoki. No runtime code; no replacement upstream yet. SA-22 acceptance, POAM-2026-10-23-12." },
     { id = "RUSTSEC-2025-0134", reason = "rustls-pemfile unmaintained; transitive via axum-server. PEM parsing of operator-supplied TLS config only; track axum-server migration to rustls-pki-types. SA-22 acceptance, POAM-2026-10-23-12." },
 ]

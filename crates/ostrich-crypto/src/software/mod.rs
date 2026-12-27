@@ -883,7 +883,7 @@ mod tests {
             .await
             .unwrap();
         let rsa_pkcs8 = provider.export_private_key(&rsa_key).await.unwrap();
-        rsa::RsaPrivateKey::from_pkcs8_der(&rsa_pkcs8).expect("valid RSA PKCS#8");
+        rsa::PrivateKey::from_pkcs8_der(&rsa_pkcs8).expect("valid RSA PKCS#8");
 
         // Ed25519 export is not supported by this provider.
         let ed = provider

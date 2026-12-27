@@ -36,7 +36,8 @@ CMVP certificate. See [Cryptographic Module Validation](#fips-140-2--fips-140-3-
 signing/verification/key-generation run inside the AWS-LC FIPS 140-3 module via
 `aws-lc-rs` (workspace `fips` feature). The previous non-FIPS backends — `ring`
 (ECDSA/Ed25519) and the pure-Rust `rsa` crate — have been removed from
-`ostrich-crypto`. Verified by live OpenSSL interop
+`ostrich-crypto`. Since 2026-12-27 (pending merge) no shipped crate depends on
+`rsa`; `rsa` 0.10.0 is used only by tests and benches. Verified by live OpenSSL interop
 ([tests/integration/fips_signature_openssl_interop.rs](../../tests/integration/fips_signature_openssl_interop.rs)).
 
 **Publication Date:** February 2023 (supersedes FIPS 186-4)

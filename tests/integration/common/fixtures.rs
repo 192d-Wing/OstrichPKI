@@ -7,13 +7,14 @@
 
 use rsa::pkcs1v15::SigningKey;
 use rsa::signature::{SignatureEncoding, Signer};
-use rsa::{RsaPrivateKey, RsaPublicKey};
-use sha2::Sha256;
+// rsa 0.10 uses digest 0.11; the workspace `sha2` is still digest 0.10.
+use rsa::sha2::Sha256;
+use rsa::{PrivateKey, PublicKey};
 
 /// Generate a test RSA key pair
-pub fn generate_test_rsa_keypair() -> (RsaPrivateKey, RsaPublicKey) {
-    let mut rng = rand::thread_rng();
-    let private_key = RsaPrivateKey::new(&mut rng, 2048).expect("Failed to generate RSA key");
+pub fn generate_test_rsa_keypair() -> (PrivateKey, PublicKey) {
+    let mut rng = rand::rng();
+    let private_key = PrivateKey::new(&mut rng, 2048).expect("Failed to generate RSA key");
     let public_key = private_key.to_public_key();
     (private_key, public_key)
 }
@@ -151,8 +152,8 @@ impl TestCertificateChain {
 
 /// JWK (JSON Web Key) test fixture for ACME
 pub struct TestJwk {
-    pub private_key: RsaPrivateKey,
-    pub public_key: RsaPublicKey,
+    pub private_key: PrivateKey,
+    pub public_key: PublicKey,
     pub jwk_json: serde_json::Value,
 }
 
@@ -163,14 +164,14 @@ impl TestJwk {
 
         // Export public key components for JWK
         use rsa::traits::PublicKeyParts;
-        let n = public_key.n();
-        let e = public_key.e();
+        let n = public_key.n_bytes();
+        let e = public_key.e_bytes();
 
         use base64::Engine;
         let jwk_json = serde_json::json!({
             "kty": "RSA",
-            "n": base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(n.to_bytes_be()),
-            "e": base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(e.to_bytes_be()),
+            "n": base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(n),
+            "e": base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(e),
         });
 
         Self {

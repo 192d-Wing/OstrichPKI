@@ -10,23 +10,6 @@
 
 [advisories]
 ignore = [
-    # --- No fixed upgrade available ---
-
-    # RSA "Marvin" timing side-channel (PKCS#1 v1.5 decryption). The pure-Rust
-    # `rsa` crate has no patched release. Production use: ostrich-acme
-    # (`crates/ostrich-acme/src/jws.rs`) only builds an RsaPublicKey from an
-    # ACME account JWK (n, e) and encodes it to SPKI DER for JWS verification -
-    # public-key data only, no private-key operation; this is the only
-    # production path to `rsa`. RSA private keys in tests/benches
-    # (integration-test fixtures, ostrich-crypto dev-dependency,
-    # ostrich-benches) are ephemeral test-only keys. No RSA decryption
-    # oracle over attacker-chosen ciphertexts is exposed and no production secret
-    # flows through the affected operations. Risk accepted; revisit if `rsa`
-    # ships a fix.
-    # POAM: POAM-2026-10-23-09 - risk acceptance; re-evaluate when `rsa` ships a
-    # constant-time fix.
-    "RUSTSEC-2023-0071",
-
     # --- Unmaintained / unsound (warnings; all transitive, no direct use) ---
     # POAM: POAM-2026-10-23-12 - SA-22 unmaintained-component acceptance; replace
     # when upstream (cryptoki, axum-server) drops the dependency.
