@@ -1,6 +1,6 @@
 # Authority to Operate (ATO) Evidence Collection Guide
 
-**Document Version:** 1.12
+**Document Version:** 1.13
 **Generated:** 2026-01-04 (revised 2026-12-27)
 **OstrichPKI Version:** 0.15.0
 **Framework:** NIST Risk Management Framework (RMF)
@@ -1128,30 +1128,47 @@ Limits of this evidence:
 **Recorded result — 2026-12-27, ACME requested validity (SC-17 / SI-10 / AU-3 / AU-12):**
 
 Run record `target/agent-workflow/20261227-poam-62/` (`findings-security.md`,
-`findings-rfc.md`). Branch `claude/acme-requested-validity`, uncommitted, based on `main` @ 7dc9f8c.
-Closes POAM-2026-10-23-62 pending merge. Both reviewers approved with comments; the
+`findings-rfc.md`). Merged as [PR #250](https://github.com/192d-Wing/OstrichPKI/pull/250), merge commit c70d401.
+POAM-2026-10-23-62 is closed. Both reviewers approved with comments; the
 fixes for SEC-010, RFC-009 and SEC-009 came later and have not been re-reviewed.
 
 | Item | Evidence | Result |
 |------|----------|--------|
-| Requested dates issued exactly or refused (SC-17, SI-10, FDP_CER_EXT.1) | `RequestedValidity::resolve` ([validity.rs](../../crates/ostrich-x509/src/validity.rs)), applied in `new_order` and in the CA's `issue()`; `validity::tests`; `issuance_aia_e2e` and `ca_grpc_audit_e2e` | Unit tests pass. The two live tests pass in a modified scratch copy only |
-| Requested dates and refusal reason audited (AU-3, AU-12, FAU_GEN.1) | `requested_validity` and `failure` in the `certificate_issuance` record; `issuance_aia_e2e` | Passes in the scratch copy only |
+| Requested dates issued exactly or refused (SC-17, SI-10, FDP_CER_EXT.1) | `RequestedValidity::resolve` ([validity.rs](../../crates/ostrich-x509/src/validity.rs)), applied in `new_order` and in the CA's `issue()`; `validity::tests`; `issuance_aia_e2e` and `ca_grpc_audit_e2e` | Unit tests pass; both live tests pass in CI ([run 52168636125](https://github.com/192d-Wing/OstrichPKI/actions/runs/52168636125)) |
+| Requested dates and refusal reason audited (AU-3, AU-12, FAU_GEN.1) | `requested_validity` and `failure` in the `certificate_issuance` record; `issuance_aia_e2e` | Passes in the same CI run |
 | Certificate that differs from its order withheld (SC-17) | `issued_as_requested`, `withheld_certificate_id` in the `finalize_order` audit record | Unit tests only; not tested against a real older CA |
-| Only one finalize request can claim an order (SC-17) | `transition_order_status`; the check in `ca_grpc_audit_e2e` that a second claim returns `None` | Passes in the scratch copy only. A retry after a lost answer can still issue twice (POAM-2026-10-23-65) |
+| Only one finalize request can claim an order (SC-17) | `transition_order_status`; the check in `ca_grpc_audit_e2e` that a second claim returns `None` | Passes in the same CI run |
 
 Limits of this evidence:
 
-- The live tests ran on macOS against Postgres 18 in a scratch copy with a
-  software CA key and the CA's HSM-key check disabled, because the local SoftHSM
-  build crashes. The unmodified tests run with SoftHSM in the pull request's CI
-  and have NOT RUN yet
+- The live tests ran unmodified with Postgres and SoftHSM in the pull request's
+  CI. SoftHSM is a test double, not a validated HSM
 - The fix for a client that disconnects during finalize has no test
-- Pre-existing findings recorded, not fixed: POAM-2026-10-23-65 (ACME issuance
-  retry), -66 (leaf validity and the CA certificate's own), -67 (EST requested
+- Pre-existing findings recorded, not fixed there: POAM-2026-10-23-65 (ACME issuance
+  retry; see the next result), -66 (leaf validity and the CA certificate's own), -67 (EST requested
   validity) and -68 (order left `processing` when acme-server stops). Minor gaps
   of this change: POAM-2026-10-23-69
 - Upgrade order and date rules for operators: [ADMIN_GUIDE.md §3.8](ADMIN_GUIDE.md#38-upgrade-checks-date-range-and-session-timeouts)
 - Test detail: [TEST_EVIDENCE.md §2.21](TEST_EVIDENCE.md#221-test-run-2026-12-27-acme-requested-validity-poam-62)
+
+**Recorded result — 2026-12-27, ACME issuance is not repeated (SC-17 / SI-17 / AU-3):**
+
+Branch `claude/acme-issue-no-retry`, uncommitted, based on `main` @ c70d401. Closes POAM-2026-10-23-65
+pending merge.
+
+| Item | Evidence | Result |
+|------|----------|--------|
+| A certificate request is not sent again once the CA may have it (SC-17, SI-17, FDP_CER_EXT.1) | `issue_once` ([ca_integration.rs](../../crates/ostrich-acme/src/ca_integration.rs)), `with_connect_retry` ([grpc_client.rs](../../crates/ostrich-common/src/grpc_client.rs)); `issuance_is_not_repeated_after_the_ca_has_the_request` | Local unit test passes |
+| A CA that cannot be reached is tried again (SI-17) | `issuance_waits_for_a_ca_that_cannot_be_reached` | Local unit test passes |
+| A failed issuance can be traced to the CA's records (AU-3, FAU_GEN.1) | `ca_request_id` in the `finalize_order` Failure record; `failed_issuance_names_the_ca_request_in_the_audit_record` | Local unit test of the record builder passes |
+
+Limits of this evidence:
+
+- Local tests with a plaintext stand-in CA; no mTLS, no real CA, no CI run yet
+- If the CA issued but its answer is lost, that certificate exists and is not
+  revoked automatically. Operator steps: [ADMIN_GUIDE.md §3.8](ADMIN_GUIDE.md#38-upgrade-checks-date-range-and-session-timeouts)
+- The CA does not refuse a repeated `request_id`
+- Test detail: [TEST_EVIDENCE.md §2.22](TEST_EVIDENCE.md#222-test-run-2026-12-27-acme-issuance-is-not-repeated-poam-65)
 
 **CM-6: CI workflow secure defaults (2026-10-23, CI hardening):**
 
@@ -2136,7 +2153,8 @@ A NIAP-compliant Public Key Infrastructure (PKI) system written in Rust.
 | CM-2 / SA-15 | `rust-toolchain.toml`; `.github/workflows/ci.yml` job `Toolchain pin consistency` | Configuration baseline (toolchain 1.99.1) and its CI check |
 | CM-2 / CM-3 / SI-2 / RA-5 / SR-3 | Root `Cargo.toml` `members` (`fuzz`), `Cargo.lock`, `.github/dependabot.yml`, `.github/workflows/ci.yml` (guard step "Fuzz crate shares the root lockfile", job timeouts, job `docker-rust-stages`), `Dockerfile` (`OSTRICH_RELEASE_PACKAGES`, cargo-chef 0.1.78), `.gitlab-ci.yml` (cargo-sbom 0.10.0), `deny.toml` | Configuration baseline and local test results (2026-10-28, uncommitted): one lockfile, guard mutations, unit-graph proof of the release selection; CI runs pending (§2.3) |
 | SI-2 / RA-5 / SA-22 / CM-7 / AU-8 / AU-9 / AU-10 / AC-12 / FPT_STM.1 / FTA_SSL.3 | `Cargo.toml`, `Cargo.lock`, `services/web-ui/web/pnpm-lock.yaml`; `crates/ostrich-common/src/time/`; `crates/*/src/timestamp_contract_tests.rs`; `validate_session_timeouts` | Code implementation and local test and scan results (2026-12-27, pending merge; §2.3). No CI or live-database run yet |
-| SC-17 / SI-10 / AU-3 / AU-12 / FDP_CER_EXT.1 / FAU_GEN.1 | `crates/ostrich-x509/src/validity.rs`; `crates/ostrich-ca/src/issuance.rs` (`issue`); `crates/ostrich-acme/src/rest.rs`, `ca_integration.rs`; `tests/integration/ca_grpc_audit_e2e.rs` | Code implementation and local test results (2026-12-27, pending merge; §2.3): ACME requested validity. No CI run yet |
+| SC-17 / SI-10 / AU-3 / AU-12 / FDP_CER_EXT.1 / FAU_GEN.1 | `crates/ostrich-x509/src/validity.rs`; `crates/ostrich-ca/src/issuance.rs` (`issue`); `crates/ostrich-acme/src/rest.rs`, `ca_integration.rs`; `tests/integration/ca_grpc_audit_e2e.rs` | Code implementation and test results (2026-12-27, [PR #250](https://github.com/192d-Wing/OstrichPKI/pull/250), merge commit c70d401; §2.3): ACME requested validity. Live tests green in [run 52168636125](https://github.com/192d-Wing/OstrichPKI/actions/runs/52168636125) |
+| SC-17 / SI-17 / AU-3 / FDP_CER_EXT.1 / FAU_GEN.1 | `crates/ostrich-common/src/grpc_client.rs` (`with_connect_retry`); `crates/ostrich-acme/src/ca_integration.rs` (`issue_once`); `crates/ostrich-acme/src/rest.rs` (`ca_request_id`) | Code implementation and local unit test results (2026-12-27, pending merge; §2.3): ACME issuance is not repeated. No CI run yet |
 | SA-11 / SA-11(8) | `fuzz/fuzz_targets/*.rs` (12 targets), `.github/workflows/fuzz.yml` | Local test results (2026-10-28): all 12 build and run on `nightly-2026-10-23`; 7 targets cover third-party parsers only (POAM-2026-10-23-61) |
 | CM-6 | `.github/workflows/{ci,audit,hsm-integration}.yml` | CI secure defaults (§2.3 table) |
 | SA-11 / IA-7 / FCS_CKM.1 / FCS_COP.1 | `.github/workflows/hsm-integration.yml`, artifact `pkcs11-softhsm-results` | Test results: Linux run 40063317654 (SoftHSM 2.6.1, PR 181 head 44d560d), 28 passed / 0 failed / 1 ignored, exit 0 |
@@ -2401,10 +2419,10 @@ POAM-2026-10-23-56 (NIAP_GAP_ANALYSIS.md §11). Operator guidance:
 **Code evidence.** `new_order` ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 751;
 validation at line 762 before any write), `validate_order_identifiers`
 ([identifier.rs](../../crates/ostrich-acme/src/identifier.rs) line 235), `check_challenge_permitted`
-(rest.rs line 1292, called at line 1327 before network I/O),
-`check_order_finalizable` (rest.rs line 1545, called at line 1727 before the
+(rest.rs line 1298, called at line 1333 before network I/O),
+`check_order_finalizable` (rest.rs line 1551, called at line 1735 before the
 CSR match and any state change), `map_db_authorization_to_service`
-(`wildcard` only when true, rest.rs line 1942), `http01_challenge_url` and
+(`wildcard` only when true, rest.rs line 1954), `http01_challenge_url` and
 `url_connect_host` ([validation.rs](../../crates/ostrich-acme/src/validation.rs) lines 1342 and 1358).
 
 **Gate results.** The scribe row was re-run by the compliance scribe on the

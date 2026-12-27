@@ -1,6 +1,6 @@
 # OstrichPKI Administrative Guidance
 
-**Document Version:** 1.8
+**Document Version:** 1.9
 **Last Updated:** 2026-12-27
 **NIAP Reference:** AGD_OPE.1 - Operational User Guidance
 **Audience:** CA Administrators, Operations Staff, Security Officers
@@ -557,11 +557,24 @@ an error:
   latest.
 
 **Failed orders.** An order whose issuance fails for any reason becomes `invalid`,
-and the client places a new order. If acme-server stops during issuance, the order
-stays `processing` and does not recover (POAM-2026-10-23-68); the client places a
-new order here too. In both cases the CA may still have issued a certificate:
-search the CA's `certificate_issuance` audit records for the order's database id
-(`acme_orders.id`) in `request_id`.
+and the client places a new order. acme-server sends a certificate request again
+only if it could not connect to the CA. Do not configure a proxy between them to
+retry requests: the CA does not refuse a repeat. If the CA's answer is lost or late, the
+order fails, but the CA may still have issued one certificate. Nothing revokes it
+automatically:
+
+1. In the audit log, find the `finalize_order` record with outcome Failure and
+   read `ca_request_id` in its details. It is there whenever acme-server had
+   started issuance.
+2. Find the CA's successful `certificate_issuance` record with the same value in
+   `request_id`. If there is none, check again after a few minutes: a slow CA can
+   finish after acme-server has stopped waiting.
+3. Revoke that certificate ([Section 4.2](#42-certificate-revocation)).
+
+If acme-server stops during issuance, the order stays `processing` and does not
+recover (POAM-2026-10-23-68), and there is no `finalize_order` record. Use the
+order's database id (`acme_orders.id`) as the `request_id` in step 2; the client
+places a new order here too.
 
 ---
 
@@ -1518,3 +1531,4 @@ Complete this checklist before placing OstrichPKI into production:
 | 1.6 | 2026-10-26 | OstrichPKI Team | Section 3.7: wildcard orders now supported (dns-01 only), IP identifiers http-01 only, 100-identifier cap, no issuance-name policy yet (POAM-2026-10-23-56), pre-upgrade authorizations unusable, ACME audit records and best-effort sink. Branch `claude/acme-wildcard-identifiers`, uncommitted |
 | 1.7 | 2026-12-27 | OstrichPKI Team | New Section 3.8 upgrade checks (dates past year 9999 in `acme_orders`, session timeouts); Appendix B.5: web-ui and npe-portal timeout settings and startup limits. Branch `claude/advisory-remediation-2026-12`, uncommitted, based on `main` @ 08ec083 |
 | 1.8 | 2026-12-27 | OstrichPKI Team | Section 3.8: corrected the reason given for setting out-of-range `acme_orders` dates to `NULL` (the columns are now used for issuance); new item 3 with the upgrade order (ca-server first, then every acme-server replica), withheld certificates, the rules for requested dates and failed orders (POAM-2026-10-23-62). Branch `claude/acme-requested-validity`, uncommitted, based on `main` @ 7dc9f8c |
+| 1.9 | 2026-12-27 | OstrichPKI Team | Section 3.8 "Failed orders": certificate requests are no longer repeated after a lost answer; how to find and revoke a certificate through `ca_request_id` (POAM-2026-10-23-65). Branch `claude/acme-issue-no-retry`, uncommitted, based on `main` @ c70d401 |
