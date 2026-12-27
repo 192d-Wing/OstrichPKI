@@ -44,6 +44,7 @@ use ostrich_protocol::{
 };
 use ostrich_x509::{
     extensions::SubjectAltName, parser::RevocationReason, profile::CertificateProfile,
+    validity::RequestedValidity,
 };
 use std::sync::Arc;
 use tonic::{Request, Response, Status};
@@ -114,6 +115,17 @@ fn issuance_request(
                 .map_err(|_| Status::invalid_argument("invalid metadata"))?,
         )
     };
+    let requested_time = |secs: Option<i64>| {
+        secs.map(|s| {
+            ostrich_common::time::UtcDateTime::from_timestamp(s, 0)
+                .ok_or_else(|| Status::invalid_argument("requested validity is out of range"))
+        })
+        .transpose()
+    };
+    let requested_validity = RequestedValidity {
+        not_before: requested_time(req.not_before)?,
+        not_after: requested_time(req.not_after)?,
+    };
     Ok(IssuanceRequest {
         profile_name: req.profile_name,
         subject,
@@ -131,6 +143,7 @@ fn issuance_request(
         },
         approval_request_id: None, // TODO: Accept from request
         request_id: Some(request_id),
+        requested_validity,
     })
 }
 
@@ -552,21 +565,14 @@ impl CertificateAuthorityService for CaGrpcService {
         request: Request<ListProfilesRequest>,
     ) -> std::result::Result<Response<ListProfilesResponse>, Status> {
         authorized_peer(&request, self.require_peer)?;
-        // TODO: Get profiles from CA
-        // For now, return example profiles
-        let profiles = [
-            CertificateProfile::root_ca(3650),
-            CertificateProfile::intermediate_ca(1825, 0),
-            CertificateProfile::tls_server(365),
-            CertificateProfile::tls_client(365),
-            CertificateProfile::code_signing(365),
-            CertificateProfile::ocsp_signing(90),
-        ];
-
-        let proto_profiles: Vec<ProtoCertificateProfile> = profiles
-            .iter()
+        // The profiles issue() enforces, so callers can rely on the answer.
+        let mut proto_profiles: Vec<ProtoCertificateProfile> = self
+            .ca
+            .issuer()
+            .profiles()
             .map(Self::convert_profile_to_proto)
             .collect();
+        proto_profiles.sort_by(|a, b| a.name.cmp(&b.name));
 
         let response = ListProfilesResponse {
             profiles: proto_profiles,

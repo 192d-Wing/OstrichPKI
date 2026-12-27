@@ -1,6 +1,6 @@
 # NIST 800-53 Rev 5 Security Control Mapping
 
-**Document Version:** 3.15
+**Document Version:** 3.16
 **Date:** 2026-12-27
 **OstrichPKI Version:** 0.15.0
 **Standard:** NIST SP 800-53 Revision 5
@@ -220,9 +220,9 @@ This document maps NIST 800-53 Revision 5 security controls to OstrichPKI implem
 - ACME identifier scope (2026-10-26, branch `claude/acme-wildcard-identifiers`, uncommitted; NIAP
   FDP_CER_EXT.1): a wildcard authorization is offered and accepts dns-01
   only, and an `ip` authorization http-01 only. `check_challenge_permitted`
-  ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 1229) refuses any other challenge type
+  ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 1292) refuses any other challenge type
   (`unauthorized`) and any stored value containing `*` (`malformed`) before
-  network I/O. At finalize, `check_order_finalizable` (line 1479) refuses
+  network I/O. At finalize, `check_order_finalizable` (line 1545) refuses
   unless the order is `ready` and unexpired and each order identifier is
   bound one-to-one, on (type, lowercase value, wildcard), to a `valid`,
   unexpired authorization, with every `ip` authorization proven by http-01.
@@ -729,7 +729,7 @@ This document maps NIST 800-53 Revision 5 security controls to OstrichPKI implem
 - ℹ️ ACME challenge validation (2026-10-26, dns-01 resolver fix): no new event
   type. `run_challenge_validation` still writes one `validate_challenge`
   record (actor `acme-validator`, Success / Failure) per validation
-  ([rest.rs](../../crates/ostrich-acme/src/rest.rs) lines 1162-1174). It has no
+  ([rest.rs](../../crates/ostrich-acme/src/rest.rs) lines 1225-1237). It has no
   challenge type, identifier, account or failure category, so a dns-01
   resolver misconfiguration cannot be told apart from a subscriber failure
   (AU-3; POAM-2026-10-23-51). A refusal by `check_challenge_permitted`
@@ -740,12 +740,12 @@ This document maps NIST 800-53 Revision 5 security controls to OstrichPKI implem
 - 🟡 ACME newOrder and finalize refusals (2026-10-26, branch `claude/acme-wildcard-identifiers`, uncommitted): new
   `ostrich-audit` records of type `AcmeProtocol`, written through
   `AcmeState.audit_sink`: `new_order` Success (target `acme:order:<id>`, after
-  all rows are written; [rest.rs](../../crates/ostrich-acme/src/rest.rs) line 791), `new_order`
-  Failure on an identifier refusal (target `acme:new-order`; line 719), and
+  all rows are written; [rest.rs](../../crates/ostrich-acme/src/rest.rs) line 848), `new_order`
+  Failure on an identifier refusal (target `acme:new-order`; line 778), and
   `finalize_order` Failure when the order-state / identifier-binding check or
-  the CSR identifier match refuses (target `acme:order:<id>`; line 1631).
-  Builders: `new_order_audit_event` (line 830) and
-  `finalize_refusal_audit_event` (line 907). Tests:
+  the CSR identifier match refuses (target `acme:order:<id>`; line 1740).
+  Builders: `new_order_audit_event` (line 887) and
+  `finalize_refusal_audit_event` (line 966). Tests:
   `new_order_audit_event_success`, `new_order_audit_event_refusal_is_bounded`,
   `new_order_audit_events_are_recorded` and
   `finalize_refusal_audit_event_is_recorded` (both record into
@@ -758,6 +758,17 @@ This document maps NIST 800-53 Revision 5 security controls to OstrichPKI implem
   service. A sink failure is logged with `tracing::error!` and the request
   continues (best effort; test `qa_record_audit_survives_sink_failure`), so no
   AU-5 / FAU_STG.4 behaviour is claimed for ACME. The handler call sites are verified by inspection only: mutants that delete them survive, and the Postgres integration tests were NOT RUN (QA-002, QA-005)
+- 🟡 **Requested certificate validity (2026-12-27, pending merge; AU-3, AU-12).**
+  The CA's `certificate_issuance` record holds the requested dates
+  (`requested_validity`), and a refusal is a Failure record with the reason
+  (`failure`); `issuance_aia_e2e` asserts both. acme-server also audits a refused
+  requested validity (`new_order` Failure) and a failed issuance
+  (`finalize_order` Failure). If it withheld a certificate, that record holds
+  `withheld_certificate_id` (`withheld_certificate_is_named_in_the_audit_record`,
+  builder only). Gaps (POAM-2026-10-23-69): a gRPC date outside the supported
+  range is refused without an audit record; the acme-server refusal record says
+  only `malformed`; a database error after issuance is recorded without the
+  certificate id
 - 🟡 **Web UI BFF proxy path rejection (2026-10-26, merged in PR #191,
   merge commit 635c5c3).** Each request refused by
   `validate_backend_path` emits one `tracing::warn!` security event,
@@ -2277,7 +2288,7 @@ the code annotations since 2026-10-26.
   client verification, fail-fast on partial configuration, plain-HTTP fallback
   with prominent startup warning, and the fail-closed FIPS gate `ensure_fips`
   (called by `TlsSettings::load` and first in `serve_with_config`)
-- `crates/ostrich-acme/src/ca_integration.rs:32-41` - CA client with mTLS
+- `crates/ostrich-acme/src/ca_integration.rs:74` - CA client with mTLS (`AcmeCaClient::new`)
 - `crates/ostrich-est/src/ca_integration.rs:30-39` - EST client with mTLS
 - Nine service binaries (acme, ca, est, kra, npe-portal, ocsp, scms, tamp,
   web-ui; `services/*/src/main.rs`) build `TlsSettings::from_options` and serve
@@ -2758,7 +2769,7 @@ Line numbers were removed on 2026-10-23 because the PKCS#11 fix moved them. Loca
 - [crates/ostrich-x509/src/builder/crl.rs:392-451](../../crates/ostrich-x509/src/builder/crl.rs#L392-L451) - CRL extension building
 - [crates/ostrich-x509/src/validation/](../../crates/ostrich-x509/src/validation/) - **Path validation (Phase 15)**
 - [crates/ostrich-ca/src/issuance.rs](../../crates/ostrich-ca/src/issuance.rs) - Certificate issuance
-- [crates/ostrich-acme/src/rest.rs:791](../../crates/ostrich-acme/src/rest.rs#L791) - ACME order finalization issues certificates via CA gRPC (`AcmeCaClient`); fails closed (SI-17) when CA integration is not configured
+- [crates/ostrich-acme/src/rest.rs:1652](../../crates/ostrich-acme/src/rest.rs#L1652) - ACME order finalization issues certificates via CA gRPC (`AcmeCaClient`); fails closed (SI-17) when CA integration is not configured
 - **ACME end-to-end (Phase 16, verified live)**: full RFC 8555 flow -
   new-account -> new-order -> http-01 challenge validation
   ([crates/ostrich-acme/src/rest.rs](../../crates/ostrich-acme/src/rest.rs)
@@ -2774,7 +2785,7 @@ Line numbers were removed on 2026-10-23 because the PKCS#11 fix moved them. Loca
   a stateless operation over the request-supplied public key
   ([crates/ostrich-crypto/src/verify.rs](../../crates/ostrich-crypto/src/verify.rs)),
   never importing attacker-supplied keys into the provider keystore (SI-10)
-- [crates/ostrich-acme/src/rest.rs:916](../../crates/ostrich-acme/src/rest.rs#L916) - ACME certificate download serves issued PEM chain from certificate store (RFC 8555 §7.4.2)
+- [crates/ostrich-acme/src/rest.rs:1795](../../crates/ostrich-acme/src/rest.rs#L1795) - ACME certificate download serves issued PEM chain from certificate store (RFC 8555 §7.4.2)
 
 **Evidence:**
 
@@ -2826,13 +2837,23 @@ Line numbers were removed on 2026-10-23 because the PKCS#11 fix moved them. Loca
   `_acme-challenge.<base>.` record. `ip` identifiers are offered and validated
   by http-01 only. Finalize issues only when every order identifier is bound
   to a matching valid, unexpired authorization (`check_order_finalizable`,
-  [rest.rs](../../crates/ostrich-acme/src/rest.rs) line 1479; see AC-3), followed by the existing
+  [rest.rs](../../crates/ostrich-acme/src/rest.rs) line 1545; see AC-3), followed by the existing
   CSR identifier set-equality check. Tests:
   `wildcard_becomes_base_domain_dns01_only`,
   `qa_dns01_mock_wildcard_authz_queries_base_domain`,
   `wildcard_order_identifier_matches_wildcard_csr`,
   `check_order_finalizable_identifier_binding`. The handler call sites are verified by inspection only: mutants that delete them survive, and the Postgres integration tests were NOT RUN (QA-002, QA-005). Wildcards over
   a public suffix (`*.co.uk`) are accepted (POAM-2026-10-23-56)
+- 🟡 **Requested validity issued exactly or refused (2026-12-27, branch `claude/acme-requested-validity`, uncommitted, based on `main` @ 7dc9f8c;
+  NIAP FDP_CER_EXT.1; closes POAM-2026-10-23-62 pending merge).** The CA
+  applies `RequestedValidity::resolve` ([validity.rs](../../crates/ostrich-x509/src/validity.rs))
+  in `issue()` ([issuance.rs](../../crates/ostrich-ca/src/issuance.rs)): at most the
+  profile's `validity_days`, `notBefore` within 48 hours of issuance either way,
+  `notAfter` in the future. The CA enforces these limits itself, whatever
+  acme-server sends. acme-server applies the same rule at newOrder and withholds a
+  certificate whose dates differ from the order. Only one finalize request can
+  claim an order (`transition_order_status`). Evidence and its limits:
+  [TEST_EVIDENCE.md §2.21](TEST_EVIDENCE.md#221-test-run-2026-12-27-acme-requested-validity-poam-62)
 - ℹ️ Related SC-21 (secure name resolution): **not implemented in the TOE.**
   acme-server does not validate DNSSEC and does not check the AD bit; SC-21 is
   inherited from the operator's DNSSEC-validating recursive resolver, an
@@ -2864,9 +2885,14 @@ Line numbers were removed on 2026-10-23 because the PKCS#11 fix moved them. Loca
   accepted (POAM-2026-10-23-56). Wildcard and IP-identifier order handling
   was fixed on 2026-10-26 (POAM-2026-10-23-49 narrowed to the name-probing
   residual)
-- ACME: a requested `notBefore` / `notAfter` is stored and echoed but not
-  honoured, and a malformed value is dropped (RFC 8555 §7.4;
-  POAM-2026-10-23-62)
+- ACME can issue two certificates for one order: it retries `IssueCertificate`,
+  which is not idempotent (POAM-2026-10-23-65)
+- An ACME order stays `processing` if acme-server stops during issuance; nothing
+  sweeps such orders (POAM-2026-10-23-68)
+- Leaf validity is not compared with the CA certificate's own notAfter, so a
+  leaf can outlive its issuer (POAM-2026-10-23-66)
+- EST: the validity requested by an enrollment label is recorded but not applied
+  (POAM-2026-10-23-67)
 - The public `parse_crl` in `ostrich-x509` is a stub that reports any input as
   a current, empty CRL; it has no callers (POAM-2026-10-23-64)
 
@@ -2895,7 +2921,7 @@ Line numbers were removed on 2026-10-23 because the PKCS#11 fix moved them. Loca
 
 **Implementation:**
 
-- [crates/ostrich-acme/src/rest.rs:127](../../crates/ostrich-acme/src/rest.rs#L127) - ACME nonce generation and validation
+- [crates/ostrich-acme/src/rest.rs:1841](../../crates/ostrich-acme/src/rest.rs#L1841) - ACME nonce generation (`generate_nonce`)
 - [crates/ostrich-db/src/repository/session.rs](../../crates/ostrich-db/src/repository/session.rs) - durable session store; Postgres is the authoritative source of session state (survives restart, shared across instances)
 - [services/web-ui/src/server/middleware/csp.rs](../../services/web-ui/src/server/middleware/csp.rs) - CSP nonce middleware
 - [services/web-ui/src/server/auth/oidc.rs:118](../../services/web-ui/src/server/auth/oidc.rs#L118) - PKCE challenge generation
@@ -3252,8 +3278,8 @@ The dependency gate ([run 52050163519](https://github.com/192d-Wing/OstrichPKI/a
 - [crates/ostrich-x509/src/parser.rs:93-174](../../crates/ostrich-x509/src/parser.rs#L93-L174) - **DN parsing**
 - [crates/ostrich-x509/src/parser.rs:326-355](../../crates/ostrich-x509/src/parser.rs#L326-L355) - **CSR signature verification (centralized)**
 - [crates/ostrich-x509/src/validation/](../../crates/ostrich-x509/src/validation/) - **Path validation (Phase 15)**
-- [crates/ostrich-acme/src/ca_integration.rs:153-177](../../crates/ostrich-acme/src/ca_integration.rs#L153-L177) - ACME DN validation
-- [crates/ostrich-est/src/ca_integration.rs:197-221](../../crates/ostrich-est/src/ca_integration.rs#L197-L221) - EST DN validation
+- [crates/ostrich-acme/src/ca_integration.rs:239](../../crates/ostrich-acme/src/ca_integration.rs#L239) - ACME DN validation
+- [crates/ostrich-est/src/ca_integration.rs:302](../../crates/ostrich-est/src/ca_integration.rs#L302) - EST DN validation
 
 **Evidence:**
 
@@ -3501,9 +3527,9 @@ The dependency gate ([run 52050163519](https://github.com/192d-Wing/OstrichPKI/a
     critical-flag and SAN checks are still missing (POAM-2026-10-23-52)
 - ✅ ACME newOrder identifiers (2026-10-26, branch `claude/acme-wildcard-identifiers`, uncommitted; NIAP
   FDP_CER_EXT.1):
-  - `new_order` ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 698) validates the whole list
+  - `new_order` ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 751) validates the whole list
     with `validate_order_identifiers`
-    ([identifier.rs](../../crates/ostrich-acme/src/identifier.rs) line 235) at line 709, before any
+    ([identifier.rs](../../crates/ostrich-acme/src/identifier.rs) line 235) at line 762, before any
     database write. Type compared exactly (`unsupportedIdentifier`); only a
     single leftmost `*.` label and not over a single-label base
     (`rejectedIdentifier`); DNS syntax shared with dns-01 through
@@ -3518,7 +3544,7 @@ The dependency gate ([run 52050163519](https://github.com/192d-Wing/OstrichPKI/a
     `ipv4_embedded_ipv6_is_rejected_identifier`, `list_empty_and_cap`,
     `errors_do_not_echo_value`, `qa_no_echo_for_every_error_class`)
   - Finalize re-applies the same rules to the stored order identifiers
-    (`check_order_finalizable`, rest.rs line 1479); a legacy order that no
+    (`check_order_finalizable`, rest.rs line 1545); a legacy order that no
     longer passes is refused (`unauthorized`)
   - http-01 URL host for IPv6 identifiers is bracketed and the bracket-free
     address goes through the SSRF guard, including on redirects
@@ -3536,9 +3562,15 @@ The dependency gate ([run 52050163519](https://github.com/192d-Wing/OstrichPKI/a
     suffixes, single-label, reserved and operator-denied names are accepted;
     POAM-2026-10-23-56) or rate limiting of failed validations
     (POAM-2026-10-23-49, narrowed)
+- 🟡 ACME requested dates (2026-12-27, pending merge; NIAP FDP_CER_EXT.1):
+  newOrder refuses a `notBefore` / `notAfter` that is not an RFC 3339 date
+  (`parse_requested_validity`) or that the CA would not issue, before any
+  database write; before, a value that could not be read was dropped. The CA
+  checks the dates again (see SC-17). Tests: `requested_validity_must_be_rfc3339`,
+  the `validity::tests` module, `ca_grpc_audit_e2e`
 - 🟡 Related SI-11 (error handling), 2026-10-26: a failed ACME challenge's
   `error` is built by `challenge_error_document`
-  ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 1185) from the error's
+  ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 1248) from the error's
   registered RFC 8555 type and its client-safe detail; resolver addresses,
   raw reqwest / rustls / hickory text and resolved private IPs are logged
   server-side only. Tests: `challenge_error_document_uses_type_and_client_detail`,
@@ -3639,7 +3671,7 @@ The dependency gate ([run 52050163519](https://github.com/192d-Wing/OstrichPKI/a
 
 - `crates/ostrich-common/src/grpc_client.rs:91-163` - CircuitBreaker implementation
 - `crates/ostrich-common/src/grpc_client.rs:165-240` - Circuit state management
-- `crates/ostrich-acme/src/ca_integration.rs:100-110` - Usage in ACME service
+- `crates/ostrich-acme/src/ca_integration.rs` (`with_retry`, lines 99 and 194) - Usage in ACME service. Since 2026-12-27 (pending merge) the `ListProfiles` lookup for orders with dates shares this breaker with issuance (POAM-2026-10-23-69)
 - `crates/ostrich-est/src/ca_integration.rs:98-108` - Usage in EST service
 
 **Testing Evidence:**
@@ -4030,6 +4062,7 @@ forwarded identity so they enforce RBAC as the actual NPE operator.
 | 3.13 | 2026-10-26 | OstrichPKI Team | Plan units U0 (Dependabot/CI hygiene) and U4 (Node 24 LTS) (branch `claude/dependabot-u0-node24`, uncommitted, based on `main` @ dd04a39; run record `target/agent-workflow/20261026-213355-u0-node24/`). CM-2: Node build toolchain baseline (Node 24 LTS, `node:24.22.1-bookworm-slim` pinned by multi-arch index digest, `.nvmrc` as the major, digest-and-major gate in `toolchain-pin`); pin inventory notes `actions/setup-node` v7.1.0. CM-3: fuzz-lock step, single Dependabot cargo entry, `docker-node-stages` job. RA-5: Dependabot entry description updated; `fuzz/Cargo.lock` not scanned recorded as a gap (POAM-42 (e)). SI-2: new U0/U4 evidence block (also SR-3, SA-22); SA-22 gap updated; triage row for `actions/cache` v6 updated with the save and restore round trip (dispatch Fuzz runs 40434904077 and 40438850323, both success; POAM-54 narrowed, upload-artifact still open). POAM-58 and POAM-60 closed pending merge. No status or percentage changed: all affected controls stay 🟡 Partial and none of the new gates has a CI run yet |
 | 3.14 | 2026-10-28 | OstrichPKI Team | One Cargo.lock for the workspace and the fuzz crate (branch `claude/fuzz-single-lockfile`, uncommitted, based on `main` @ 07160f3; run record `target/agent-workflow/20261028-110116-fuzz-single-lock/`). CM-2: new workspace build baseline item (fuzz crate is a root member; `--exclude ostrich-fuzz` sites with the unit-graph proof; Dockerfile `OSTRICH_RELEASE_PACKAGES`; fuzz-only profile env; `cargo-chef` 0.1.78 and `cargo-sbom` 0.10.0 pins; NCSA exception for `libfuzzer-sys`); pin inventory and gap no longer list `cargo-chef`. CM-3: U0 fuzz-lock step and two-directory Dependabot entry marked superseded; new item for the one-lockfile guard and its mutations, job timeouts and the `docker-rust-stages` job. RA-5: Dependabot entry now `directory: "/"`; `/fuzz` and U0 evidence items marked superseded; new 615-crate scan item; the `fuzz/Cargo.lock` gap and the U0 remediation item resolved pending merge. SI-2: U0 fuzz-lock row marked superseded; new 2026-10-28 evidence block (also SA-11 / SA-11(8): all 12 fuzz targets build and run, 4 previously broken ones fixed, with the scope limit that 7 targets fuzz only third-party parsers; macOS doctest dyld failure recorded as environmental). SI-10: new gap (POAM-61). POAM-60 and POAM-42 (e) closed pending merge, POAM-15 narrowed, POAM-61 added. No status or percentage changed: all affected controls stay 🟡 Partial (SI-10 🟢 Good (85%)) and nothing has a CI run yet |
 | 3.15 | 2026-12-27 | OstrichPKI Team | Advisory remediation and chrono to jiff migration (branch `claude/advisory-remediation-2026-12`, uncommitted, based on `main` @ 08ec083; run record `target/agent-workflow/20261227-advisory-remediation/`). SI-2 / RA-5 / SA-22: per-advisory table, local scan results, 7 npm development-scope advisories fixed that the CI gate does not see (POAM-42 (b) stays open). CM-7: `oauth2` and async-nats `nkeys` removed (POAM-23 closed pending merge). AU-8 / AU-9 / AU-10: `UtcDateTime`, hash vectors unchanged. AC-12: session timeouts bounded at startup. New gaps, pre-existing and not fixed: SC-17 (POAM-62, POAM-64), SC-8 / IA-5 (POAM-63). Header version corrected from 3.11 to match this table. Local evidence only. No control status or summary percentage changed |
+| 3.16 | 2026-12-27 | OstrichPKI Team | ACME requested validity (branch `claude/acme-requested-validity`, uncommitted, based on `main` @ 7dc9f8c; run record `target/agent-workflow/20261227-poam-62/`). SC-17: requested dates issued exactly or refused; POAM-62 gap removed, pre-existing gaps POAM-65 to -68 added. SI-10: requested dates validated. AU-2 / AU-3 / AU-12: requested validity and refusal reason audited, with gaps (POAM-69). Circuit breaker shared with the profile lookup noted. Moved line references corrected. Local evidence only. No control status or percentage changed |
 
 ---
 

@@ -600,6 +600,8 @@ fn issue_request_as(requestor: &str) -> IssueCertificateRequest {
         metadata: Default::default(),
         csr_der: vec![],
         request_id: String::new(),
+        not_before: None,
+        not_after: None,
     }
 }
 

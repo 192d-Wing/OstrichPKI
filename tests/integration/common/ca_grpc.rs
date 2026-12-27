@@ -131,6 +131,8 @@ pub fn build_issue_request(
         csr_der: Vec::new(),
         // No caller-supplied request id; the CA generates one (FDP_CER_EXT.2).
         request_id: String::new(),
+        not_before: None,
+        not_after: None,
     }
 }
 

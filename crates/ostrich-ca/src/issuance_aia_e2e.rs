@@ -220,6 +220,7 @@ async fn issued_certificates_carry_aia_extension_verified_by_openssl() {
             csr_der: None,
             approval_request_id: None,
             request_id: Some(request_id),
+            requested_validity: Default::default(),
         })
         .await
         .expect("issue leaf certificate");
@@ -288,6 +289,58 @@ async fn issued_certificates_carry_aia_extension_verified_by_openssl() {
         "the issuance audit event must record the same request_id (end-to-end traceability)"
     );
 
+    // --- Requested validity (RFC 8555 §7.4 / FDP_CER_EXT.1): issued exactly,
+    // or refused with a Failure audit record and no certificate ---
+    let now = ostrich_common::time::UtcDateTime::now().timestamp();
+    let at = |secs| ostrich_common::time::UtcDateTime::from_timestamp(secs, 0);
+    let request_for = |not_before, not_after, public_key| IssuanceRequest {
+        profile_name: "TLS Server".to_string(),
+        subject: DistinguishedName::new_cn("short.test.example"),
+        subject_alt_names: vec![SubjectAltName::DnsName("short.test.example".to_string())],
+        public_key,
+        requestor: "aia-e2e".to_string(),
+        authenticated_caller: None,
+        metadata: None,
+        csr_der: None,
+        approval_request_id: None,
+        request_id: None,
+        requested_validity: ostrich_x509::validity::RequestedValidity {
+            not_before,
+            not_after,
+        },
+    };
+    let spki = leaf_provider.export_public_key(&leaf_key).await.unwrap();
+    let short = ca
+        .issuer()
+        .issue(request_for(at(now - 60), at(now + 3600), spki.clone()))
+        .await
+        .expect("issue with a requested validity");
+    let parsed = ostrich_x509::parse_certificate(&short.der_encoded).expect("parse short cert");
+    assert_eq!(parsed.not_before.timestamp(), now - 60);
+    assert_eq!(parsed.not_after.timestamp(), now + 3600);
+
+    let too_long = ca
+        .issuer()
+        .issue(request_for(None, at(now + 400 * 86_400), spki))
+        .await;
+    assert!(
+        matches!(too_long, Err(crate::Error::InvalidRequest(_))),
+        "longer than the 397-day profile must be refused"
+    );
+    let last = ostrich_db::repository::AuditRepository::new(pool.clone())
+        .all_events_ordered()
+        .await
+        .unwrap()
+        .pop()
+        .expect("audit event");
+    assert_eq!(
+        (last.event_type.as_str(), last.outcome.as_str()),
+        ("certificate_issuance", "failure")
+    );
+    let details = last.details.expect("audit details");
+    assert!(details["requested_validity"]["not_after"].is_string());
+    assert!(details["failure"].is_string());
+
     // --- Secure-default enforcement: a weak profile is rejected at issuance ---
     // The successful issuance above already proves a compliant profile passes;
     // here a profile with end-entity validity beyond the 825-day ceiling must be
@@ -313,6 +366,7 @@ async fn issued_certificates_carry_aia_extension_verified_by_openssl() {
             csr_der: None,
             approval_request_id: None,
             request_id: None,
+            requested_validity: Default::default(),
         })
         .await;
     assert!(

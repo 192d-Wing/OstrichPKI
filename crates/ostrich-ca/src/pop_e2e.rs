@@ -89,6 +89,7 @@ fn req(profile_name: &str, public_key: Vec<u8>, csr_der: Option<Vec<u8>>) -> Iss
         csr_der,
         approval_request_id: None,
         request_id: None,
+        requested_validity: Default::default(),
     }
 }
 

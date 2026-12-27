@@ -86,6 +86,7 @@ ostrich-protocol = { path = "../crates/ostrich-protocol" }
 ostrich-x509 = { path = "../crates/ostrich-x509" }
 ostrich-ca = { path = "../crates/ostrich-ca" }
 ostrich-est = { path = "../crates/ostrich-est" }
+ostrich-acme = { path = "../crates/ostrich-acme" }
 ostrich-tamp = { path = "../crates/ostrich-tamp" }
 ostrich-audit = { path = "../crates/ostrich-audit" }
 axum = { workspace = true }

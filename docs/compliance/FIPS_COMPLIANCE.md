@@ -955,7 +955,7 @@ workspace `fips` feature.
 3. **Challenge Tokens**
    - ✅ DRBG provides unpredictable tokens
    - ✅ ACME HTTP-01 and TLS-ALPN-01 tokens in use
-   - 🟡 DNS-01: tokens in use; dns-01 validation is functional since 2026-10-26 (branch `claude/dns01-resolver-fix`, uncommitted; POAM-2026-10-23-41 narrowed to CAA and DNSSEC). Kept 🟡 because challenge tokens for all three types are UUID v4 values ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 769; reference refreshed 2026-10-26), not DRBG output (same migration as ACME nonces)
+   - 🟡 DNS-01: tokens in use; dns-01 validation is functional since 2026-10-26 (branch `claude/dns01-resolver-fix`, uncommitted; POAM-2026-10-23-41 narrowed to CAA and DNSSEC). Kept 🟡 because challenge tokens for all three types are UUID v4 values ([rest.rs](../../crates/ostrich-acme/src/rest.rs) line 826; reference refreshed 2026-12-27), not DRBG output (same migration as ACME nonces)
 
 4. **ECDSA k values**
    - ✅ DRBG ready for random k generation

@@ -35,7 +35,10 @@ use ostrich_db::{
     models::Certificate,
     repository::{ApprovalRepository, CertificateRepository, Repository},
 };
-use ostrich_x509::{CertificateBuilder, extensions::SubjectAltName, profile::CertificateProfile};
+use ostrich_x509::{
+    CertificateBuilder, extensions::SubjectAltName, profile::CertificateProfile,
+    validity::RequestedValidity,
+};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -97,6 +100,11 @@ pub struct IssuanceRequest {
     /// absent, the CA generates one at issuance.
     #[serde(default)]
     pub request_id: Option<Uuid>,
+
+    /// Validity bounds the applicant asked for (RFC 8555 §7.4). Issued exactly
+    /// as requested or refused; empty means the profile's validity.
+    #[serde(default)]
+    pub requested_validity: RequestedValidity,
 }
 
 /// The verified gRPC peer that made a call: the client certificate's subject
@@ -341,6 +349,11 @@ impl CertificateIssuer {
         self.profiles.insert(profile.name.clone(), profile);
     }
 
+    /// The registered profiles, in no particular order.
+    pub fn profiles(&self) -> impl Iterator<Item = &CertificateProfile> {
+        self.profiles.values()
+    }
+
     /// Override the approval configuration.
     ///
     /// COMPLIANCE MAPPING:
@@ -451,6 +464,10 @@ impl CertificateIssuer {
             "request_id": request_id.to_string(),
         });
         add_caller_details(&mut details, caller, on_behalf_of.as_deref());
+        if !request.requested_validity.is_empty() {
+            details["requested_validity"] = serde_json::to_value(request.requested_validity)
+                .map_err(|e| Error::Internal(format!("requested validity: {e}")))?;
+        }
         let mut audit_event = AuditEventBuilder::new(
             EventType::CertificateIssuance,
             actor,
@@ -681,6 +698,28 @@ impl CertificateIssuer {
             ));
         }
 
+        // COMPLIANCE MAPPING:
+        // - NIST 800-53: SI-10, SC-17; NIAP PP-CA: FDP_CER_EXT.1 - a requested
+        //   validity is issued exactly, within the profile, or refused
+        // - RFC 8555 §7.4 - no certificate with contents other than requested
+        let requested_period = match request
+            .requested_validity
+            .resolve(UtcDateTime::now(), profile.validity_days)
+        {
+            Ok(period) => period,
+            Err(e) => {
+                audit_event.outcome = EventOutcome::Failure;
+                if let Some(map) = audit_event.details.as_mut().and_then(|d| d.as_object_mut()) {
+                    map.insert("failure".to_string(), e.to_string().into());
+                }
+                self.audit_sink
+                    .record(&mut audit_event)
+                    .await
+                    .map_err(Error::Audit)?;
+                return Err(Error::InvalidRequest(e.to_string()));
+            }
+        };
+
         // Generate serial number
         let serial_number = self.generate_serial_number()?;
 
@@ -702,6 +741,9 @@ impl CertificateIssuer {
             .issuer(issuer_dn)
             .public_key(request.public_key.clone())
             .signature_algorithm(sig_alg);
+        if let Some((not_before, not_after)) = requested_period {
+            builder = builder.validity(not_before, not_after);
+        }
 
         // COMPLIANCE MAPPING:
         // - RFC 5280 §4.2.1.2 - Subject Key Identifier: SHA-1 of the leaf's own
@@ -978,6 +1020,7 @@ pub(crate) mod tests {
             csr_der: None,
             approval_request_id: None,
             request_id: None,
+            requested_validity: Default::default(),
         };
 
         let json = serde_json::to_string(&request).unwrap();
@@ -1012,6 +1055,7 @@ pub(crate) mod tests {
             csr_der: None,
             approval_request_id: None,
             request_id: None,
+            requested_validity: Default::default(),
         };
         let json = serde_json::to_value(&request).unwrap();
         assert_eq!(json["authenticated_caller"]["subject_dn"], "CN=acme-server");

@@ -3269,6 +3269,7 @@ dependencies = [
  "base64 0.22.1",
  "der",
  "hex",
+ "ostrich-acme",
  "ostrich-audit",
  "ostrich-ca",
  "ostrich-common",

@@ -68,6 +68,11 @@ pub enum Error {
     #[error("Server internal error: {0}")]
     ServerInternal(String),
 
+    /// The CA issued this certificate, but not with the validity the order
+    /// asked for. It is not delivered and should be revoked.
+    #[error("the CA did not issue the requested validity; certificate {0} withheld")]
+    CertificateWithheld(uuid::Uuid),
+
     #[error("TLS error: {0}")]
     Tls(String),
 
@@ -142,7 +147,9 @@ impl Error {
             Self::OrderNotReady => "urn:ietf:params:acme:error:orderNotReady",
             Self::RateLimited => "urn:ietf:params:acme:error:rateLimited",
             Self::RejectedIdentifier(_) => "urn:ietf:params:acme:error:rejectedIdentifier",
-            Self::ServerInternal(_) => "urn:ietf:params:acme:error:serverInternal",
+            Self::ServerInternal(_) | Self::CertificateWithheld(_) => {
+                "urn:ietf:params:acme:error:serverInternal"
+            }
             Self::Tls(_) => "urn:ietf:params:acme:error:tls",
             Self::Unauthorized(_) => "urn:ietf:params:acme:error:unauthorized",
             Self::UnsupportedContact(_) => "urn:ietf:params:acme:error:unsupportedContact",
@@ -173,9 +180,10 @@ impl Error {
             Self::OrderNotReady => StatusCode::FORBIDDEN,
             Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             Self::RejectedIdentifier(_) => StatusCode::BAD_REQUEST,
-            Self::ServerInternal(_) | Self::Database(_) | Self::Common(_) => {
-                StatusCode::INTERNAL_SERVER_ERROR
-            }
+            Self::ServerInternal(_)
+            | Self::CertificateWithheld(_)
+            | Self::Database(_)
+            | Self::Common(_) => StatusCode::INTERNAL_SERVER_ERROR,
             Self::Tls(_) => StatusCode::BAD_REQUEST,
             Self::Unauthorized(_) => StatusCode::UNAUTHORIZED,
             Self::UnsupportedContact(_) => StatusCode::BAD_REQUEST,
@@ -193,7 +201,10 @@ impl Error {
     fn is_internal(&self) -> bool {
         matches!(
             self,
-            Self::Database(_) | Self::Common(_) | Self::ServerInternal(_)
+            Self::Database(_)
+                | Self::Common(_)
+                | Self::ServerInternal(_)
+                | Self::CertificateWithheld(_)
         )
     }
 
@@ -310,6 +321,7 @@ pub(crate) mod tests {
             Error::RateLimited,
             Error::RejectedIdentifier(s()),
             Error::ServerInternal(s()),
+            Error::CertificateWithheld(uuid::Uuid::nil()),
             Error::Tls(s()),
             Error::Unauthorized(s()),
             Error::UnsupportedContact(s()),
@@ -339,6 +351,7 @@ pub(crate) mod tests {
                 | Error::RateLimited
                 | Error::RejectedIdentifier(_)
                 | Error::ServerInternal(_)
+                | Error::CertificateWithheld(_)
                 | Error::Tls(_)
                 | Error::Unauthorized(_)
                 | Error::UnsupportedContact(_)
@@ -357,7 +370,7 @@ pub(crate) mod tests {
     #[test]
     fn every_error_type_is_registered() {
         let all = one_of_every_variant();
-        assert_eq!(all.len(), 26);
+        assert_eq!(all.len(), 27);
         for e in &all {
             let t = e.error_type();
             let name = t

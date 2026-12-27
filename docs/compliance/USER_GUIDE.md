@@ -1,7 +1,7 @@
 # OstrichPKI User Guide
 
-**Document Version:** 1.1
-**Last Updated:** 2026-10-26
+**Document Version:** 1.2
+**Last Updated:** 2026-12-27
 **NIAP Reference:** AGD_USR.1 - User Operational Guidance
 **Audience:** Certificate Subscribers, Application Developers, DevOps Engineers
 
@@ -114,6 +114,12 @@ when port 80 is not available. Only one leftmost `*.` label is supported
 (`*.example.com`, not `*.*.example.com` or `a.*.example.com`), an order may
 contain at most 100 identifiers, and IP addresses must be written in their
 canonical form (for example `2001:db8::1`, not `2001:DB8::1`).
+
+An order may ask for certificate dates (`notBefore`, `notAfter`, in RFC 3339
+format). The certificate then has exactly those dates, without fractions of a
+second. The server refuses the order with `malformed` if `notBefore` is more than
+48 hours from now, or if the period is longer than the certificate profile
+allows. If an order becomes `invalid`, place a new one.
 
 ### 2.5 Requesting a Certificate
 
@@ -532,3 +538,4 @@ If rate limited, wait for the window to expire or contact your administrator for
 |---------|------|--------|---------|
 | 1.0 | January 2026 | OstrichPKI Team | Initial user guide |
 | 1.1 | 2026-10-26 | OstrichPKI Team | Section 2.4: challenges offered per identifier type (wildcard DNS-01 only, IP HTTP-01 only), identifier limits. Branch `claude/acme-wildcard-identifiers`, uncommitted |
+| 1.2 | 2026-12-27 | OstrichPKI Team | Section 2.4: rules for requested certificate dates. Branch `claude/acme-requested-validity`, uncommitted, based on `main` @ 7dc9f8c |

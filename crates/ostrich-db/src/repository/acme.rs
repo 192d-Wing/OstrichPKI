@@ -249,10 +249,40 @@ impl AcmeRepository {
         Ok(order)
     }
 
-    /// Update order with certificate and CSR
+    /// Move an order from status `from` to `to`; `None` if it was not in
+    /// `from`. The check and the change are one statement, so of several
+    /// concurrent callers only one succeeds.
+    ///
+    /// RFC 8555 §7.1.6 - order state machine
+    pub async fn transition_order_status(
+        &self,
+        order_id: Uuid,
+        from: &str,
+        to: &str,
+    ) -> Result<Option<AcmeOrder>> {
+        let order = sqlx::query_as::<_, AcmeOrder>(
+            r#"
+            UPDATE acme_orders
+            SET status = $1, updated_at = $2
+            WHERE id = $3 AND status = $4
+            RETURNING *
+            "#,
+        )
+        .bind(to)
+        .bind(UtcDateTime::now())
+        .bind(order_id)
+        .bind(from)
+        .fetch_optional(self.pool.pool())
+        .await?;
+
+        Ok(order)
+    }
+
+    /// Complete an order: store its certificate and CSR and make it `valid`,
+    /// in one statement so that no other status ever carries a certificate.
     ///
     /// RFC 8555 §7.4 - Finalize order with CSR and resulting certificate
-    pub async fn update_order_certificate(
+    pub async fn complete_order(
         &self,
         order_id: Uuid,
         certificate_id: Uuid,
@@ -263,7 +293,7 @@ impl AcmeRepository {
         let order = sqlx::query_as::<_, AcmeOrder>(
             r#"
             UPDATE acme_orders
-            SET certificate_id = $1, csr_der = $2, updated_at = $3
+            SET certificate_id = $1, csr_der = $2, updated_at = $3, status = 'valid'
             WHERE id = $4
             RETURNING *
             "#,

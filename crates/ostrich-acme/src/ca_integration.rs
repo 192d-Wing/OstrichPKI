@@ -9,17 +9,48 @@
 
 use crate::{Error, Result};
 use der::Encode;
+use ostrich_common::time::UtcDateTime;
 use ostrich_common::{CaGrpcClient, GrpcClientConfig};
 use ostrich_db::DatabasePool;
 use ostrich_protocol::certificate_authority_service_client::CertificateAuthorityServiceClient;
 use ostrich_protocol::{
-    DistinguishedName as ProtoDistinguishedName, IssueCertificateRequest,
+    CertificateProfile as ProtoCertificateProfile, DistinguishedName as ProtoDistinguishedName,
+    IssueCertificateRequest, IssueCertificateResponse, ListProfilesRequest,
     SubjectAltName as ProtoSubjectAltName,
 };
+use ostrich_x509::validity::RequestedValidity;
 use uuid::Uuid;
 use x509_cert::der::Decode;
 use x509_cert::request::CertReq;
 use x509_parser::der_parser::asn1_rs::FromDer;
+
+/// Profile every ACME certificate is issued under. TODO: Make configurable
+const ACME_PROFILE: &str = "acme-default";
+
+/// Whether an issued certificate carries the validity the order asked for.
+/// A CA that predates the request fields ignores them and answers with the
+/// profile's validity (rolling upgrade).
+fn issued_as_requested(requested: &RequestedValidity, issued: &IssueCertificateResponse) -> bool {
+    let matches = |want: Option<UtcDateTime>, got: i64| want.is_none_or(|t| t.timestamp() == got);
+    matches(requested.not_before, issued.not_before)
+        && matches(requested.not_after, issued.not_after)
+}
+
+/// Check a requested validity against the ACME profile among `profiles`.
+fn check_against_profile(
+    requested: &RequestedValidity,
+    profiles: &[ProtoCertificateProfile],
+    now: UtcDateTime,
+) -> Result<()> {
+    let profile = profiles
+        .iter()
+        .find(|p| p.name == ACME_PROFILE)
+        .ok_or_else(|| Error::ServerInternal("ACME certificate profile not found".to_string()))?;
+    requested
+        .resolve(now, profile.validity_days)
+        .map(|_| ())
+        .map_err(|e| Error::Malformed(e.to_string()))
+}
 
 /// CA client for ACME service
 ///
@@ -51,6 +82,37 @@ impl AcmeCaClient {
         })
     }
 
+    /// Refuse a requested validity the CA would not issue (no-op when the
+    /// order requested none).
+    ///
+    /// RFC 8555 §7.4 - the server returns an error if it cannot fulfil the
+    /// order as specified. The CA enforces the same rule at issuance.
+    ///
+    /// NIST 800-53: SI-10, SC-17
+    pub async fn check_requested_validity(&self, requested: &RequestedValidity) -> Result<()> {
+        if requested.is_empty() {
+            return Ok(());
+        }
+        let channel = self.grpc_client.channel();
+        let response = self
+            .grpc_client
+            .with_retry(|| {
+                let mut client = CertificateAuthorityServiceClient::new(channel.clone());
+                async move {
+                    client
+                        .list_profiles(tonic::Request::new(ListProfilesRequest {}))
+                        .await
+                }
+            })
+            .await
+            .map_err(|e| Error::ServerInternal(format!("CA service call failed: {}", e)))?;
+        check_against_profile(
+            requested,
+            &response.into_inner().profiles,
+            UtcDateTime::now(),
+        )
+    }
+
     /// Finalize ACME order and issue certificate
     ///
     /// RFC 8555 §7.4 - Order finalization
@@ -63,6 +125,7 @@ impl AcmeCaClient {
     /// * `order_id` - ACME order UUID
     /// * `csr_der` - DER-encoded CSR from client
     /// * `account_id` - ACME account identifier (for audit)
+    /// * `requested` - validity bounds the order asked for
     ///
     /// # Returns
     /// Certificate ID assigned by CA
@@ -71,6 +134,7 @@ impl AcmeCaClient {
         order_id: Uuid,
         csr_der: &[u8],
         account_id: &str,
+        requested: &RequestedValidity,
     ) -> Result<Uuid> {
         // Parse CSR to extract subject and public key
         let csr = CertReq::from_der(csr_der)
@@ -109,7 +173,7 @@ impl AcmeCaClient {
 
         // Create gRPC request
         let request = IssueCertificateRequest {
-            profile_name: "acme-default".to_string(), // TODO: Make configurable
+            profile_name: ACME_PROFILE.to_string(),
             subject: Some(proto_subject),
             subject_alt_names,
             public_key: public_key_der,
@@ -119,6 +183,8 @@ impl AcmeCaClient {
             csr_der: csr_der.to_vec(),
             // Tie the issued certificate to this ACME order (FDP_CER_EXT.2).
             request_id: order_id.to_string(),
+            not_before: requested.not_before.map(|t| t.timestamp()),
+            not_after: requested.not_after.map(|t| t.timestamp()),
         };
 
         // Call CA service with retry logic
@@ -139,16 +205,22 @@ impl AcmeCaClient {
         let certificate_id = Uuid::parse_str(&issued.certificate_id)
             .map_err(|_| Error::ServerInternal("Invalid certificate ID from CA".to_string()))?;
 
-        // Update ACME order with certificate ID
+        // RFC 8555 §7.4 - never deliver a certificate whose contents differ
+        // from the order. NIST 800-53: SI-7, SC-24
+        if !issued_as_requested(requested, &issued) {
+            tracing::error!(
+                %order_id,
+                %certificate_id,
+                "CA ignored the requested validity (is it older than this service?); \
+                 certificate withheld, revoke it"
+            );
+            return Err(Error::CertificateWithheld(certificate_id));
+        }
+
+        // Store the certificate on the order and make it "valid"
         let acme_repo = ostrich_db::repository::AcmeRepository::new(self.db_pool.clone());
         acme_repo
-            .update_order_certificate(order_id, certificate_id, csr_der)
-            .await
-            .map_err(Error::Database)?;
-
-        // Update order status to "valid"
-        acme_repo
-            .update_order_status(order_id, "valid")
+            .complete_order(order_id, certificate_id, csr_der)
             .await
             .map_err(Error::Database)?;
 
@@ -300,6 +372,67 @@ impl AcmeCaClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn at(s: &str) -> Option<UtcDateTime> {
+        Some(s.parse().expect("test date"))
+    }
+
+    /// RFC 8555 §7.4: a certificate that differs from the order is withheld.
+    #[test]
+    fn issued_validity_must_match_the_order() {
+        let requested = RequestedValidity {
+            not_before: at("2026-12-27T00:00:00Z"),
+            not_after: at("2026-12-28T00:00:00Z"),
+        };
+        let start = 1_798_329_600;
+        let issued = |not_before, not_after| IssueCertificateResponse {
+            not_before,
+            not_after,
+            ..Default::default()
+        };
+        assert!(issued_as_requested(
+            &requested,
+            &issued(start, start + 86_400)
+        ));
+        // An older CA ignores the fields and uses the profile's 90 days.
+        assert!(!issued_as_requested(
+            &requested,
+            &issued(start, start + 90 * 86_400)
+        ));
+        assert!(!issued_as_requested(
+            &requested,
+            &issued(start + 1, start + 86_400)
+        ));
+        // Bounds that were not requested are the CA's to choose.
+        assert!(issued_as_requested(
+            &RequestedValidity::default(),
+            &issued(1, 2)
+        ));
+    }
+
+    #[test]
+    fn requested_validity_is_checked_against_the_acme_profile() {
+        let profile = |name: &str, validity_days| ProtoCertificateProfile {
+            name: name.to_string(),
+            validity_days,
+            ..Default::default()
+        };
+        let now = at("2026-12-27T00:00:00Z").unwrap();
+        let requested = RequestedValidity {
+            not_before: None,
+            not_after: at("2027-02-27T00:00:00Z"),
+        };
+        let check = |profiles: &[_]| check_against_profile(&requested, profiles, now);
+        assert!(check(&[profile("other", 1), profile(ACME_PROFILE, 90)]).is_ok());
+        assert!(matches!(
+            check(&[profile("other", 397), profile(ACME_PROFILE, 30)]),
+            Err(Error::Malformed(_))
+        ));
+        assert!(matches!(
+            check(&[profile("other", 397)]),
+            Err(Error::ServerInternal(_))
+        ));
+    }
 
     #[test]
     fn test_convert_sans_to_proto() {

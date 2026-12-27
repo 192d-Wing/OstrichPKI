@@ -563,6 +563,7 @@ async fn issue_certificate(
         csr_der: req.csr_der, // when present, issue() verifies proof-of-possession (RFC 2986)
         approval_request_id,
         request_id: None, // CA generates a request_id for traceability (FDP_CER_EXT.2)
+        requested_validity: Default::default(),
     };
 
     // Issue certificate
@@ -1901,6 +1902,7 @@ async fn issue_from_approved_request(
         csr_der: Some(csr_der),
         approval_request_id: Some(request.id),
         request_id: None,
+        requested_validity: Default::default(),
     };
     let issued = state.ca.issuer().issue(issuance_req).await?;
     Ok(issued.certificate_id)

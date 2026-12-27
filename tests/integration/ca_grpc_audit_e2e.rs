@@ -49,6 +49,7 @@ use ostrich_ca::grpc_authz::{IssuerProfilePolicy, CA_GRPC_METHOD_RULES};
 use ostrich_ca::{CaGrpcService, CertificateAuthority};
 use ostrich_common::auth::AuthAuditHook;
 use ostrich_common::grpc_tls::{bind_mtls_incoming, grpc_server_config};
+use ostrich_common::time::UtcDateTime;
 use ostrich_common::tls::TlsSettings;
 use ostrich_common::types::{DistinguishedName as Dn, SerialNumber};
 use ostrich_common::{CaGrpcClient, GrpcClientConfig, GrpcClientRegistry, SubjectAllowlistLayer};
@@ -72,6 +73,9 @@ use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::CertificateDer;
 use tonic::{Code, Request};
 
+#[allow(dead_code)]
+#[path = "common/fixtures.rs"]
+mod fixtures;
 #[path = "common/live.rs"]
 mod live;
 use live::{assert_disposable_db, live_env, LiveEnv};
@@ -83,13 +87,18 @@ const ACME_SUBJECT: &str = "CN=acme-server";
 const ADMIN_SUBJECT: &str = "CN=ops-admin";
 const ACME_REQUESTOR: &str = "acme::grpc-audit-e2e";
 const ADMIN_REQUESTOR: &str = "admin::grpc-audit-e2e";
+/// The profile `ostrich_acme` issues under.
+const ACME_PROFILE: &str = "acme-default";
 const KEY_LABEL: &str = "ostrich-grpc-audit-e2e-ca";
 const GENERATE_CRL_PATH: &str = "/ostrich.ca.v1.CertificateAuthorityService/GenerateCrl";
 /// Tables this test clears (FK order: children first). `est_enrollments`
 /// references `certificates` without CASCADE; it is cleared so rows left by
 /// a failed `est_serverkeygen_e2e` run in the same database do not block
 /// the `certificates` DELETE.
-const TABLES: [&str; 6] = [
+const TABLES: [&str; 9] = [
+    "acme_orders",
+    "acme_accounts",
+    "acme_nonces",
     "est_enrollments",
     "crls",
     "audit_events",
@@ -350,7 +359,232 @@ async fn build_ca(pool: &DatabasePool, env: &LiveEnv) -> (CertificateAuthority, 
     let profile = CertificateProfile::tls_server(397);
     let profile_name = profile.name.clone();
     ca.add_profile(profile);
+    let mut acme_profile = CertificateProfile::tls_server(90);
+    acme_profile.name = ACME_PROFILE.to_string();
+    ca.add_profile(acme_profile);
     (ca, profile_name, ca_spki)
+}
+
+/// One ACME account talking JWS to a real `ostrich_acme` router over HTTP.
+struct AcmeSession {
+    http: reqwest::Client,
+    base: String,
+    jwk: fixtures::TestJwk,
+    kid: String,
+}
+
+impl AcmeSession {
+    async fn start(pool: &DatabasePool, ca: GrpcClientConfig) -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind ACME");
+        let base = format!("http://{}", listener.local_addr().expect("addr"));
+        let ca = ostrich_acme::AcmeCaClient::new(ca, pool.clone())
+            .await
+            .expect("ACME CA client");
+        let router = ostrich_acme::rest::create_router(ostrich_acme::rest::AcmeState::new(
+            pool.clone(),
+            Arc::from(CryptoProviderFactory::create_software_provider()),
+            Arc::new(DatabaseAuditSink::new(pool.clone())),
+            base.clone(),
+            Some(Arc::new(ca)),
+        ));
+        tokio::spawn(async move { axum::serve(listener, router).await.expect("serve ACME") });
+        let mut session = Self {
+            http: reqwest::Client::new(),
+            base,
+            jwk: fixtures::TestJwk::generate(),
+            kid: String::new(),
+        };
+        let (status, _, location) = session
+            .post(
+                "/acme/new-account",
+                &serde_json::json!({"termsOfServiceAgreed": true}),
+            )
+            .await;
+        assert_eq!(status, 201, "new-account");
+        session.kid = location;
+        session
+    }
+
+    /// POST a signed payload; returns status, body and Location.
+    async fn post(&self, path: &str, payload: &serde_json::Value) -> (u16, String, String) {
+        let nonce = self
+            .http
+            .get(format!("{}/acme/new-nonce", self.base))
+            .send()
+            .await
+            .expect("new-nonce");
+        let nonce = nonce.headers()["replay-nonce"].to_str().expect("nonce");
+        let url = format!("{}{path}", self.base);
+        let kid = (!self.kid.is_empty()).then_some(self.kid.as_str());
+        let response = self
+            .http
+            .post(&url)
+            .header("content-type", "application/jose+json")
+            .body(self.jwk.create_jws(&url, nonce, payload, kid).to_string())
+            .send()
+            .await
+            .expect("ACME POST");
+        let location = response
+            .headers()
+            .get("location")
+            .map(|l| l.to_str().expect("location").to_string())
+            .unwrap_or_default();
+        let status = response.status().as_u16();
+        (status, response.text().await.expect("body"), location)
+    }
+
+    async fn new_order(
+        &self,
+        name: &str,
+        dates: serde_json::Value,
+    ) -> (u16, serde_json::Value, String) {
+        let mut order = dates;
+        order["identifiers"] = serde_json::json!([{"type": "dns", "value": name}]);
+        let (status, body, location) = self.post("/acme/new-order", &order).await;
+        let id = location.rsplit('/').next().unwrap_or_default().to_string();
+        (status, serde_json::from_str(&body).expect("order JSON"), id)
+    }
+}
+
+/// RFC 8555 §7.4 (POAM-2026-10-23-62): order dates travel from the newOrder
+/// request, through the database and the CA call, into the certificate; dates
+/// the CA would not issue are refused before an order exists. Name control is
+/// marked proven in the database (the challenge itself is tested elsewhere).
+async fn acme_order_validity_is_honoured(pool: &DatabasePool, ca: GrpcClientConfig) {
+    use base64::Engine;
+    let acme = AcmeSession::start(pool, ca).await;
+    let name = "acme-validity.example";
+    let start = UtcDateTime::now().timestamp();
+    let date = |secs: i64| {
+        UtcDateTime::from_timestamp(secs, 0)
+            .expect("date")
+            .to_rfc3339()
+    };
+    let (not_before, not_after) = (start - 60, start + 2 * 86_400);
+
+    for (dates, what) in [
+        (
+            serde_json::json!({"notAfter": "tomorrow"}),
+            "unreadable date",
+        ),
+        (
+            serde_json::json!({"notAfter": date(start + 91 * 86_400)}),
+            "beyond the profile",
+        ),
+        (
+            serde_json::json!({"notBefore": date(start - 3 * 86_400)}),
+            "backdated",
+        ),
+    ] {
+        let (status, problem, _) = acme.new_order(name, dates).await;
+        assert_eq!(status, 400, "{what}: {problem}");
+        assert_eq!(
+            problem["type"], "urn:ietf:params:acme:error:malformed",
+            "{what}"
+        );
+    }
+    let orders = async |status: &str| -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM acme_orders WHERE status = $1")
+            .bind(status)
+            .fetch_one(pool.pool())
+            .await
+            .expect("count orders")
+    };
+    assert_eq!(orders("pending").await, 0, "a refused order is not stored");
+
+    let mut csr = CertificateParams::new(vec![name.to_string()]).expect("csr params");
+    csr.distinguished_name = DistinguishedName::new();
+    let csr = csr
+        .serialize_request(&KeyPair::generate().expect("key"))
+        .expect("csr");
+    let csr = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(csr.der());
+    let finalize = serde_json::json!({ "csr": csr });
+    let prove_control = async || {
+        for sql in [
+            "UPDATE acme_authorizations SET status = 'valid'",
+            "UPDATE acme_orders SET status = 'ready' WHERE status = 'pending'",
+        ] {
+            sqlx::query(sql).execute(pool.pool()).await.expect(sql);
+        }
+    };
+
+    let (status, order, id) = acme
+        .new_order(
+            name,
+            serde_json::json!({"notBefore": date(not_before), "notAfter": date(not_after)}),
+        )
+        .await;
+    assert_eq!(status, 201, "{order}");
+    let expires: UtcDateTime = order["expires"]
+        .as_str()
+        .expect("expires")
+        .parse()
+        .expect("date");
+    assert_eq!(expires.timestamp(), not_before + 48 * 3600, "order expiry");
+    prove_control().await;
+
+    // Two finalize requests at once: exactly one certificate.
+    let path = format!("/acme/order/{id}/finalize");
+    let (a, b) = tokio::join!(acme.post(&path, &finalize), acme.post(&path, &finalize));
+    let mut statuses = [a.0, b.0];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 403], "{} / {}", a.1, b.1);
+    let ders: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT der_encoded FROM certificates WHERE issuer_service = 'ACME' AND subject_dn LIKE $1",
+    )
+    .bind(format!("%{name}%"))
+    .fetch_all(pool.pool())
+    .await
+    .expect("certificates");
+    assert_eq!(ders.len(), 1, "one certificate for one order");
+    let cert = ostrich_x509::parse_certificate(&ders[0]).expect("certificate");
+    assert_eq!(
+        (cert.not_before.timestamp(), cert.not_after.timestamp()),
+        (not_before, not_after),
+        "the certificate carries the ordered validity"
+    );
+
+    // Only one caller can claim a "ready" order (independent of timing, unlike
+    // the two requests above).
+    let repo = ostrich_db::repository::AcmeRepository::new(pool.clone());
+    let (_, _, id) = acme.new_order(name, serde_json::json!({})).await;
+    prove_control().await;
+    let row = repo
+        .find_order_by_id(&id)
+        .await
+        .expect("find order")
+        .expect("order row");
+    for claimed in [true, false] {
+        let order = repo
+            .transition_order_status(row.id, "ready", "processing")
+            .await
+            .expect("claim order");
+        assert_eq!(order.is_some(), claimed, "one claim per ready order");
+    }
+    repo.update_order_status(row.id, "valid")
+        .await
+        .expect("reset");
+
+    // An order whose dates the CA refuses ends "invalid", not "processing".
+    let (status, order, id) = acme.new_order(name, serde_json::json!({})).await;
+    assert_eq!(status, 201, "{order}");
+    prove_control().await;
+    sqlx::query("UPDATE acme_orders SET not_after = $1 WHERE order_id = $2")
+        .bind(UtcDateTime::from_timestamp(start + 91 * 86_400, 0))
+        .bind(&id)
+        .execute(pool.pool())
+        .await
+        .expect("change order");
+    let (status, body, _) = acme
+        .post(&format!("/acme/order/{id}/finalize"), &finalize)
+        .await;
+    assert_eq!(status, 500, "{body}");
+    assert_eq!(
+        (orders("invalid").await, orders("processing").await),
+        (1, 0)
+    );
 }
 
 /// Audit events of `event_type` with `outcome = success`.
@@ -455,10 +689,10 @@ async fn grpc_handlers_record_verified_peer_as_audit_actor() {
             .with_client_trust_anchors(&[anchor])
             .expect("client trust anchors");
     let policy = IssuerProfilePolicy::parse(
-        std::slice::from_ref(&profile_name),
+        &[profile_name.clone(), ACME_PROFILE.to_string()],
         &[],
         Some(&registry),
-        &[CertificateProfile::tls_server(397)],
+        &ca.issuer().profiles().cloned().collect::<Vec<_>>(),
     )
     .expect("profile policy");
     let service = CaGrpcService::new(Arc::new(ca), Arc::new(policy));
@@ -509,6 +743,8 @@ async fn grpc_handlers_record_verified_peer_as_audit_actor() {
     let public_key = ostrich_x509::parser::parse_csr(&csr_der)
         .expect("parse csr")
         .public_key;
+    // RFC 8555 §7.4: a requested notAfter crosses the wire and is issued exactly.
+    let requested_not_after = UtcDateTime::now().timestamp() + 7 * 86_400;
     let issued = acme_rpc
         .issue_certificate(Request::new(IssueCertificateRequest {
             profile_name: profile_name.clone(),
@@ -524,11 +760,19 @@ async fn grpc_handlers_record_verified_peer_as_audit_actor() {
             metadata: Default::default(),
             csr_der,
             request_id: String::new(),
+            not_before: None,
+            not_after: Some(requested_not_after),
         }))
         .await
         .unwrap_or_else(|s| panic!("IssueCertificate failed: {:?}", s.code()))
         .into_inner();
     assert!(!issued.der_encoded.is_empty(), "issued certificate DER");
+    let not_after = ostrich_x509::parse_certificate(&issued.der_encoded)
+        .expect("parse issued certificate")
+        .not_after
+        .timestamp();
+    assert_eq!(not_after, requested_not_after, "requested notAfter issued");
+    assert_eq!(issued.not_after, requested_not_after, "response notAfter");
 
     // --- Revoke (Admin identity) ---
     let revoked = admin_rpc
@@ -685,6 +929,8 @@ async fn grpc_handlers_record_verified_peer_as_audit_actor() {
             .unwrap_or_else(|_| panic!("verify_signed_chain errored")),
         "a corrupted signature on the gRPC crl_generation record is detected (AU-10)"
     );
+
+    acme_order_validity_is_honoured(&pool, client_config(&acme_leaf)).await;
 
     // Best-effort cleanup (the temp dir is removed when `tmp` drops).
     for table in TABLES {
