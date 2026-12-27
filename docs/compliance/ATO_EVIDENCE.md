@@ -1170,6 +1170,19 @@ Limits of this evidence:
 - The CA does not refuse a repeated `request_id`
 - Test detail: [TEST_EVIDENCE.md §2.22](TEST_EVIDENCE.md#222-test-run-2026-12-27-acme-issuance-is-not-repeated-poam-65)
 
+**Recorded result — 2026-12-27, `rsa` 0.10.0 and removal of the RUSTSEC-2023-0071 exception (SI-2 / RA-5 / SI-10 / CM-7):**
+
+Branch `pr/clever-shirley-b09b88`, uncommitted, based on `main` @ f1e62ad. Local runs only.
+
+| Check | Command | Result |
+|-------|---------|--------|
+| Advisories (gate form) | `cargo audit --deny warnings` | exit 0 (1695 advisories, 614 crates) |
+| Supply-chain policy | `cargo deny check` (0.22.3, scratch config without `git-fetch-with-cli`) | exit 0: `advisories ok, bans ok, licenses ok, sources ok` |
+| Exception parity | RUSTSEC IDs in `.cargo/audit.toml` and `deny.toml` | identical, 2 IDs: RUSTSEC-2024-0436, -2025-0134 |
+| Graph check | `cargo tree -i rsa --workspace -e normal,build,dev --target all` | `rsa` 0.10.0 only; users: `ostrich-benches`, `ostrich-integration-tests`, `ostrich-crypto` (dev-dependency) |
+
+- Test detail and counts: [TEST_EVIDENCE.md §2.23](TEST_EVIDENCE.md#223-test-run-2026-12-27-rsa-0100)
+
 **CM-6: CI workflow secure defaults (2026-10-23, CI hardening):**
 
 | Setting | Where | Value |

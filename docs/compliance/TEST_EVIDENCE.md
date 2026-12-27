@@ -1,9 +1,9 @@
 # OstrichPKI Test Evidence Package
 
-**Document Version:** 2.15
+**Document Version:** 2.16
 **Last Updated:** 2026-12-27
 **NIAP Reference:** ATE_COV.1, ATE_FUN.1, ATE_IND.2
-**Total Tests:** 256 unit tests passing (January 2026 baseline). Latest recorded run: 2026-12-27, see §2.22 (CI-form unit tests, local). Latest recorded CI live run: 2026-12-27, PR #250, live DB + SoftHSM job green (§2.21)
+**Total Tests:** 256 unit tests passing (January 2026 baseline). Latest recorded run: 2026-12-27, see §2.23 (CI-form unit tests, local). Latest recorded CI live run: 2026-12-27, PR #250, live DB + SoftHSM job green (§2.21)
 
 ---
 
@@ -1288,6 +1288,31 @@ arrives once) and `failed_issuance_names_the_ca_request_in_the_audit_record`.
 or a real CA. Only the `UNAVAILABLE` case failed before this change; the timeout and
 broken-connection cases guard against widening the retry rule.
 
+### 2.23 Test Run 2026-12-27 (rsa 0.10.0)
+
+**Scope:** `rsa` 0.9.10 → 0.10.0 in tests and benches; `ostrich-acme` encodes RSA
+account keys without `rsa` (RUSTSEC-2023-0071, POAM-2026-10-23-09). Branch `pr/clever-shirley-b09b88`, uncommitted, based on `main` @ f1e62ad.
+Host: macOS, local only.
+
+| Suite | Result |
+|-------|--------|
+| `cargo fmt --check`; `cargo clippy --workspace --all-targets --all-features -- -D warnings` | exit 0; exit 0 |
+| Unit tests, workspace `--lib --bins` without the fuzz and bench crates | 1111 passed, 0 failed, 1 ignored |
+| `pkcs11_integration_test`, SoftHSM 2.7.0, throwaway token | 28 passed, 0 failed, 1 ignored |
+| Other integration tests | 11 failed, all connection refused (no live ACME, CA, EST or OCSP server); every other test that ran passed; 30 ignored |
+| `crypto_benchmarks` smoke run (RSA signing, RSA verification, SHA-256) | exit 0 |
+
+**New tests:**
+
+- `ostrich-acme` `jws::tests`: RS256 accepted for 2048, 3072 and 4096-bit keys;
+  changed payload, header or signature and a different key rejected; a 1024-bit
+  key rejected although OpenSSL accepts the same signature; modulus and exponent
+  bounds; SPKI DER equal to the AWS-LC encoding (SI-10, IA-5, FIA_UAU.1, FCS_COP.1)
+- `acme_full_flow_test::test_build_csr_der_is_valid`: offline check of the CSR
+  helper, now built with `rcgen`
+
+**Not run:** the live ACME issuance flow, RSA key generation benchmarks, doc tests, CI.
+
 ---
 
 ## 3. Unit Test Results
@@ -1667,6 +1692,10 @@ found 7 development-scope advisories that the gate does not see (2 critical,
 2 high, 3 moderate); after dependency updates it reports none. The gate gap
 stays open (POAM-2026-10-23-42 (b)). Local only (§2.20).
 
+**2026-12-27, `rsa` 0.10.0:** `cargo audit --deny warnings` exit 0 (1695
+advisories, 614 crates) with RUSTSEC-2023-0071 no longer ignored. The ignore
+list is down to 2 IDs (RUSTSEC-2024-0436, -2025-0134). Local only (§2.23).
+
 ### 5.3 License Compliance
 
 ```bash
@@ -1918,3 +1947,4 @@ cargo tarpaulin --workspace --out Html --output-dir coverage/
 | 2.13 | 2026-12-27 | OstrichPKI Team | Added §2.20, the advisory remediation and chrono to jiff run (branch `claude/advisory-remediation-2026-12`, uncommitted, based on `main` @ 08ec083; QA PASS): timestamp contract tests, old/new output comparison, session-timeout and scheduler tests, `cargo audit` exit 0. CI, live Postgres, live NATS, Docker and Linux NOT RUN. §5.2: 2026-12-27 note, including 7 npm development-scope advisories found and fixed. Header version and "latest recorded run" updated |
 | 2.14 | 2026-12-27 | OstrichPKI Team | Added §2.21, the ACME requested-validity run (branch `claude/acme-requested-validity`, uncommitted, based on `main` @ 7dc9f8c): 132 `ostrich-acme` and 7 validity unit tests (re-run by the scribe); two live tests in a modified scratch copy with a software CA key. The unmodified live tests with SoftHSM, CI and an older CA NOT RUN |
 | 2.15 | 2026-12-27 | OstrichPKI Team | Added §2.22, the ACME issuance retry fix (branch `claude/acme-issue-no-retry`, uncommitted, based on `main` @ c70d401). §2.21: merged as [PR #250](https://github.com/192d-Wing/OstrichPKI/pull/250), merge commit c70d401; the unmodified live tests with SoftHSM passed in [run 52168636125](https://github.com/192d-Wing/OstrichPKI/actions/runs/52168636125). Header updated |
+| 2.16 | 2026-12-27 | OstrichPKI Team | Added §2.23, the `rsa` 0.10.0 run (branch `pr/clever-shirley-b09b88`, uncommitted, based on `main` @ f1e62ad): ACME RS256 JWS tests, SoftHSM suite, dependency gate without RUSTSEC-2023-0071 |

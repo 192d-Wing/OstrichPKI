@@ -1,6 +1,6 @@
 # RFC Standards Compliance Matrix
 
-**Document Version:** 2.14
+**Document Version:** 2.15
 **Date:** 2026-12-27
 **OstrichPKI Version:** 0.15.0
 **Compliance Status:** Excellent (85%)
@@ -1300,6 +1300,9 @@ handling in `new_order` was fixed on 2026-10-26
 **Evidence:**
 
 - ✅ JWS signature verification (RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, EdDSA)
+- ✅ RSA account keys (RFC 7518 §6.3.1) encoded as RSAPublicKey (RFC 8017 §A.1.1) in
+  an rsaEncryption SPKI; modulus and exponent bounds checked; RS256 tested with valid,
+  tampered and undersized keys (`jws::tests`, local, 2026-12-27)
 - ✅ JWK thumbprint computation (RFC 7638)
 - ✅ Nonce freshness verification
 - ✅ URL binding validation
@@ -2214,6 +2217,7 @@ consumed by the TAMP messages above.
 | 2.12 | 2026-12-27 | OstrichPKI Team | Corrections from the RFC review of the chrono to jiff migration (branch `claude/advisory-remediation-2026-12`, uncommitted, based on `main` @ 08ec083; run record `target/agent-workflow/20261227-advisory-remediation/`). RFC 5280 §5.1.2.4: thisUpdate is UTCTime through 2049, not always GeneralizedTime. §4.1.2.5: exact-DER contract tests added as evidence. CRL parsing recorded as not implemented (`parse_crl` stub, POAM-2026-10-23-64). RFC 8555 §7.4 (both sections) 🟢 Compliant → 🟡 Partial: requested order validity is not honoured (POAM-2026-10-23-62). These are documentation corrections; the behaviour is pre-existing. Overall percentage not recalculated |
 | 2.13 | 2026-12-27 | OstrichPKI Team | ACME requested validity (branch `claude/acme-requested-validity`, uncommitted, based on `main` @ 7dc9f8c; run record `target/agent-workflow/20261227-poam-62/`). RFC 8555 §7.4 (both sections) 🟡 Partial → 🟢 Implemented, pending merge and a first CI run; not Compliant (RFC-006, POAM-2026-10-23-65, -68). §7.1.6: a failed issuance ends in `invalid`; a finished order is not reopened; concurrent finalize requests are serialized. Moved line references corrected. Overall percentage and summary table not changed |
 | 2.14 | 2026-12-27 | OstrichPKI Team | RFC 8555 §7.4: a certificate request is not repeated once sent (POAM-2026-10-23-65, closed pending merge; branch `claude/acme-issue-no-retry`, uncommitted, based on `main` @ c70d401). Requested-validity statements updated after the merge ([PR #250](https://github.com/192d-Wing/OstrichPKI/pull/250), merge commit c70d401; [run 52168636125](https://github.com/192d-Wing/OstrichPKI/actions/runs/52168636125)). Still "Implemented", not Compliant (RFC-006, POAM-2026-10-23-68). Line references corrected. No percentage changed |
+| 2.15 | 2026-12-27 | OstrichPKI Team | RFC 8555 §6.2: RSA account-key encoding and RS256 test evidence (branch `pr/clever-shirley-b09b88`, uncommitted, based on `main` @ f1e62ad). No status changed |
 
 ---
 

@@ -93,16 +93,16 @@ async fn wait_for_http_service(
 
 /// Generate a random account ID for testing
 pub fn generate_test_account_id() -> String {
-    use rand::Rng;
-    let mut rng = rand::thread_rng();
-    format!("test-account-{}", rng.gen::<u32>())
+    use rand::RngExt;
+    let mut rng = rand::rng();
+    format!("test-account-{}", rng.random::<u32>())
 }
 
 /// Generate a random domain name for testing
 pub fn generate_test_domain() -> String {
-    use rand::Rng;
-    let mut rng = rand::thread_rng();
-    format!("test-{}.example.com", rng.gen::<u32>())
+    use rand::RngExt;
+    let mut rng = rand::rng();
+    format!("test-{}.example.com", rng.random::<u32>())
 }
 
 #[cfg(test)]

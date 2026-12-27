@@ -69,19 +69,19 @@ pub fn verify_with_spki(
 mod tests {
     use super::*;
     use rsa::pkcs8::EncodePublicKey;
-    use rsa::rand_core::OsRng;
-    use sha2::Digest;
+    // rsa 0.10 uses digest 0.11; the workspace `sha2` is still digest 0.10.
+    use rsa::sha2::{Digest, Sha256};
 
     #[test]
     fn rsa_pkcs1_sha256_roundtrip() {
-        let private = rsa::RsaPrivateKey::new(&mut OsRng, 2048).unwrap();
+        let private = rsa::PrivateKey::new(&mut rand::rng(), 2048).unwrap();
         let data = b"jws signing input";
         // Standard RS256: PKCS#1 v1.5 over SHA-256 with the DigestInfo prefix
         // (RFC 8017 EMSA-PKCS1-v1_5) - what real JWS signers and ring's
         // RSA_PKCS1_*_SHA256 verifier both use.
-        let digest = sha2::Sha256::digest(data);
+        let digest = Sha256::digest(data);
         let sig = private
-            .sign(rsa::Pkcs1v15Sign::new::<sha2::Sha256>(), &digest)
+            .sign(rsa::Pkcs1v15Sign::new::<Sha256>(), &digest)
             .unwrap();
         let spki = private.to_public_key().to_public_key_der().unwrap();
 

@@ -7,15 +7,12 @@
 //! - NIST 800-53: CP-2 (Contingency Plan) - Capacity planning
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use std::hint::black_box;
-// OsRng comes from rsa's re-exported rand_core: the rsa 0.9 APIs require the
-// rand_core 0.6 traits, while the workspace `rand` is 0.9 (rand_core 0.9).
-// Same pattern as crates/ostrich-crypto/src/software/mod.rs.
-use rsa::RsaPrivateKey;
+use rsa::PrivateKey;
 use rsa::pkcs1v15::SigningKey;
-use rsa::rand_core::OsRng;
+use std::hint::black_box;
+// rsa 0.10 uses digest 0.11; the workspace `sha2` is still digest 0.10.
+use rsa::sha2::Sha256;
 use rsa::signature::{Keypair, RandomizedSigner, Verifier};
-use sha2::Sha256;
 
 /// Benchmark RSA key generation at various key sizes
 fn bench_rsa_keygen(c: &mut Criterion) {
@@ -24,8 +21,8 @@ fn bench_rsa_keygen(c: &mut Criterion) {
     for bits in [2048, 3072, 4096] {
         group.bench_with_input(BenchmarkId::new("keygen", bits), &bits, |b, &bits| {
             b.iter(|| {
-                let mut rng = OsRng;
-                RsaPrivateKey::new(&mut rng, bits).expect("Failed to generate key")
+                let mut rng = rand::rng();
+                PrivateKey::new(&mut rng, bits).expect("Failed to generate key")
             });
         });
     }
@@ -38,9 +35,9 @@ fn bench_rsa_signing(c: &mut Criterion) {
     let mut group = c.benchmark_group("RSA Signing");
 
     // Pre-generate keys for signing benchmarks
-    let mut rng = OsRng;
-    let private_key_2048 = RsaPrivateKey::new(&mut rng, 2048).expect("keygen failed");
-    let private_key_4096 = RsaPrivateKey::new(&mut rng, 4096).expect("keygen failed");
+    let mut rng = rand::rng();
+    let private_key_2048 = PrivateKey::new(&mut rng, 2048).expect("keygen failed");
+    let private_key_4096 = PrivateKey::new(&mut rng, 4096).expect("keygen failed");
 
     let signing_key_2048 = SigningKey::<Sha256>::new(private_key_2048);
     let signing_key_4096 = SigningKey::<Sha256>::new(private_key_4096);
@@ -54,28 +51,28 @@ fn bench_rsa_signing(c: &mut Criterion) {
 
     group.bench_function("RSA-2048-SHA256 (1KB)", |b| {
         b.iter(|| {
-            let mut rng = OsRng;
+            let mut rng = rand::rng();
             signing_key_2048.sign_with_rng(&mut rng, black_box(&message_medium))
         });
     });
 
     group.bench_function("RSA-4096-SHA256 (1KB)", |b| {
         b.iter(|| {
-            let mut rng = OsRng;
+            let mut rng = rand::rng();
             signing_key_4096.sign_with_rng(&mut rng, black_box(&message_medium))
         });
     });
 
     group.bench_function("RSA-2048-SHA256 (256B)", |b| {
         b.iter(|| {
-            let mut rng = OsRng;
+            let mut rng = rand::rng();
             signing_key_2048.sign_with_rng(&mut rng, black_box(&message_small))
         });
     });
 
     group.bench_function("RSA-2048-SHA256 (4KB)", |b| {
         b.iter(|| {
-            let mut rng = OsRng;
+            let mut rng = rand::rng();
             signing_key_2048.sign_with_rng(&mut rng, black_box(&message_large))
         });
     });
@@ -88,9 +85,9 @@ fn bench_rsa_verification(c: &mut Criterion) {
     let mut group = c.benchmark_group("RSA Verification");
 
     // Pre-generate keys and signatures
-    let mut rng = OsRng;
-    let private_key_2048 = RsaPrivateKey::new(&mut rng, 2048).expect("keygen failed");
-    let private_key_4096 = RsaPrivateKey::new(&mut rng, 4096).expect("keygen failed");
+    let mut rng = rand::rng();
+    let private_key_2048 = PrivateKey::new(&mut rng, 2048).expect("keygen failed");
+    let private_key_4096 = PrivateKey::new(&mut rng, 4096).expect("keygen failed");
 
     let signing_key_2048 = SigningKey::<Sha256>::new(private_key_2048.clone());
     let signing_key_4096 = SigningKey::<Sha256>::new(private_key_4096.clone());
@@ -117,7 +114,7 @@ fn bench_rsa_verification(c: &mut Criterion) {
 
 /// Benchmark SHA-256 hashing for various input sizes
 fn bench_sha256_hashing(c: &mut Criterion) {
-    use sha2::Digest;
+    use sha2::{Digest, Sha256};
 
     let mut group = c.benchmark_group("SHA-256 Hashing");
 
