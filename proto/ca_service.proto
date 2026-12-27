@@ -73,6 +73,15 @@ message IssueCertificateRequest {
   // certificate and the issuance audit event for traceability (FDP_CER_EXT.2).
   // Empty means the CA generates one.
   string request_id = 8;
+
+  // Requested validity bounds, in seconds since the Unix epoch (optional).
+  // When either is set the certificate carries exactly the requested values or
+  // the call fails with INVALID_ARGUMENT: at most the profile's validity_days,
+  // and not_before within 48 hours of issuance. A missing not_before is the
+  // time of issuance; a missing not_after is the profile maximum.
+  // A CA older than these fields ignores them, so callers compare the response.
+  optional int64 not_before = 9;
+  optional int64 not_after = 10;
 }
 
 // Certificate issuance response

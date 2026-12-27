@@ -65,6 +65,7 @@ use ostrich_common::time::{Duration, UtcDateTime};
 use ostrich_common::util::encoding::decode_base64url;
 use ostrich_crypto::CryptoProvider;
 use ostrich_db::DatabasePool;
+use ostrich_x509::validity::RequestedValidity;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -662,6 +663,57 @@ async fn new_account(State(state): State<AcmeState>, body: Bytes) -> Result<Resp
         .into_response())
 }
 
+/// The validity bounds a newOrder request asks for.
+///
+/// # Errors
+///
+/// [`Error::Malformed`] unless each value given is an RFC 3339 date.
+///
+// COMPLIANCE MAPPING:
+// - NIST 800-53: SI-10 - a malformed date is refused, not dropped
+// - RFC 8555 §7.4 - notBefore / notAfter are in RFC 3339 format
+fn parse_requested_validity(request: &NewOrderRequest) -> Result<RequestedValidity> {
+    let parse = |field: &str, value: &Option<String>| {
+        value
+            .as_deref()
+            .map(|s| {
+                UtcDateTime::parse_from_rfc3339(s)
+                    .map_err(|_| Error::Malformed(format!("{field} is not an RFC 3339 date")))
+            })
+            .transpose()
+    };
+    Ok(RequestedValidity {
+        not_before: parse("notBefore", &request.not_before)?,
+        not_after: parse("notAfter", &request.not_after)?,
+    }
+    .whole_seconds())
+}
+
+/// When a new order expires: after 7 days, or as soon as its requested
+/// validity can no longer be issued. RFC 8555 §7.4 - until it expires, an
+/// order is a commitment to issue.
+fn order_expiry(now: UtcDateTime, requested: &RequestedValidity) -> UtcDateTime {
+    let latest = now + Duration::days(7);
+    requested.issuable_until().map_or(latest, |t| t.min(latest))
+}
+
+/// Parse a newOrder's validity bounds and check that the CA would issue them.
+async fn check_order_validity(
+    state: &AcmeState,
+    request: &NewOrderRequest,
+) -> Result<RequestedValidity> {
+    let requested = parse_requested_validity(request)?;
+    if !requested.is_empty() {
+        state
+            .ca_client
+            .as_ref()
+            .ok_or_else(|| Error::ServerInternal("CA integration not configured".to_string()))?
+            .check_requested_validity(&requested)
+            .await?;
+    }
+    Ok(requested)
+}
+
 /// Create new order (RFC 8555 §7.4)
 ///
 /// # NIAP PP-CA v2.1 Compliance
@@ -676,8 +728,9 @@ async fn new_account(State(state): State<AcmeState>, body: Bytes) -> Result<Resp
 /// # NIST 800-53 Controls
 ///
 /// - **SI-10**: Every identifier is validated (type, syntax, wildcard form,
-///   canonical IP, duplicates, list size) before any database write.
-/// - **AU-2/AU-3**: A successful order and an identifier refusal each emit an
+///   canonical IP, duplicates, list size) before any database write, and so is
+///   a requested validity ([`check_order_validity`]).
+/// - **AU-2/AU-3**: A successful order and a refused one each emit an
 ///   `ostrich-audit` record (who: account id; what: `new_order`; when: record
 ///   timestamp; where: order id or `acme:new-order`; outcome).
 ///
@@ -703,29 +756,35 @@ async fn new_order(State(state): State<AcmeState>, body: Bytes) -> Result<Respon
     let request = validated.payload;
     let account_id = validated.account_id;
 
-    // NIST 800-53: SI-10 - validate every identifier before any write, so a
-    // rejected request leaves no order, authorization or challenge behind.
-    let authz_identifiers =
-        match crate::identifier::validate_order_identifiers(&request.identifiers) {
-            Ok(a) => a,
-            Err(e) => {
-                // AU-2: the policy refusal is a security-relevant event.
-                let mut event = new_order_audit_event(
-                    &account_id.to_string(),
-                    None,
-                    &request.identifiers,
-                    Some(&e),
-                );
-                record_audit(state.audit_sink.as_ref(), &mut event).await;
-                return Err(e);
-            }
-        };
+    // NIST 800-53: SI-10 - validate every identifier and the requested
+    // validity before any write, so a rejected request leaves no order,
+    // authorization or challenge behind.
+    let checked = match crate::identifier::validate_order_identifiers(&request.identifiers) {
+        Ok(authz_identifiers) => check_order_validity(&state, &request)
+            .await
+            .map(|validity| (authz_identifiers, validity)),
+        Err(e) => Err(e),
+    };
+    let (authz_identifiers, requested_validity) = match checked {
+        Ok(a) => a,
+        Err(e) => {
+            // AU-2: the policy refusal is a security-relevant event.
+            let mut event = new_order_audit_event(
+                &account_id.to_string(),
+                None,
+                &request.identifiers,
+                Some(&e),
+            );
+            record_audit(state.audit_sink.as_ref(), &mut event).await;
+            return Err(e);
+        }
+    };
 
     let repo = ostrich_db::repository::AcmeRepository::new(state.db_pool.clone());
 
     // Create order
     let order_id_str = format!("order-{}", Uuid::new_v4());
-    let expires = UtcDateTime::now() + Duration::days(7);
+    let expires = order_expiry(UtcDateTime::now(), &requested_validity);
     let identifiers_json = serde_json::to_value(&request.identifiers)
         .map_err(|e| Error::ServerInternal(format!("Failed to serialize identifiers: {}", e)))?;
 
@@ -735,10 +794,8 @@ async fn new_order(State(state): State<AcmeState>, body: Bytes) -> Result<Respon
             account_id,
             "pending",
             identifiers_json,
-            // POAM: POAM-2026-10-23-62 - RFC 8555 §7.4: requested validity is
-            // stored and echoed but not honoured, and a malformed date is dropped.
-            request.not_before.and_then(|s| s.parse().ok()),
-            request.not_after.and_then(|s| s.parse().ok()),
+            requested_validity.not_before,
+            requested_validity.not_after,
             expires,
         )
         .await?;
@@ -889,13 +946,15 @@ fn new_order_audit_event(
     .build()
 }
 
-/// The `ostrich-audit` record for a refused finalize request: the order
-/// state or identifier binding check ([`check_order_finalizable`]) or the CSR
-/// identifier match ([`validate_csr_identifiers`]) failed.
+/// The `ostrich-audit` record for a finalize request that failed: the order
+/// state or identifier binding check ([`check_order_finalizable`]), the CSR
+/// identifier match ([`validate_csr_identifiers`]), the requested validity, or
+/// the issuance itself.
 ///
 /// Actor is the account id, target `acme:order:<order_id>`, action
-/// `finalize_order`, outcome Failure; the only detail is the RFC 8555 §6.7
-/// problem type. The error detail, CSR contents and CSR SAN values are
+/// `finalize_order`, outcome Failure; the details are the RFC 8555 §6.7
+/// problem type and, for [`Error::CertificateWithheld`], the certificate to
+/// revoke. The error detail, CSR contents and CSR SAN values are
 /// untrusted or derived from the request and are not recorded.
 ///
 // COMPLIANCE MAPPING:
@@ -909,6 +968,10 @@ fn finalize_refusal_audit_event(
     order_id: &str,
     refusal: &Error,
 ) -> ostrich_audit::AuditEvent {
+    let mut details = serde_json::json!({ "problem_type": refusal.error_type() });
+    if let Error::CertificateWithheld(certificate_id) = refusal {
+        details["withheld_certificate_id"] = certificate_id.to_string().into();
+    }
     ostrich_audit::AuditEventBuilder::new(
         ostrich_audit::EventType::AcmeProtocol,
         account_id,
@@ -916,7 +979,7 @@ fn finalize_refusal_audit_event(
         "finalize_order",
         ostrich_audit::EventOutcome::Failure,
     )
-    .with_details(serde_json::json!({ "problem_type": refusal.error_type() }))
+    .with_details(details)
     .build()
 }
 
@@ -1331,7 +1394,10 @@ async fn validate_challenge_inner(
     // Order -> ready once ALL authorizations are valid (RFC 8555 §7.1.6)
     let authzs = repo.list_authorizations_by_order(order.id).await?;
     if authzs.iter().all(|a| a.status == "valid") {
-        repo.update_order_status(order.id, "ready").await?;
+        // From "pending" only: answering a challenge again must not reopen a
+        // finished order.
+        repo.transition_order_status(order.id, "pending", "ready")
+            .await?;
     }
 
     Ok(())
@@ -1372,9 +1438,9 @@ async fn get_order(State(state): State<AcmeState>, Path(id): Path<String>) -> Re
 ///   ([`check_order_finalizable`]); an `ip` authorization must have been
 ///   validated by http-01.
 /// - **FAU_GEN.1**: A finalize refused by [`check_order_finalizable`] or the
-///   CSR identifier match is audited as a Failure with the problem type
-///   ([`finalize_refusal_audit_event`]); issuance is audited by the CA
-///   service. CSR parse/signature failures, an ownership refusal and
+///   CSR identifier match, or that fails during issuance, is audited as a
+///   Failure with the problem type ([`finalize_refusal_audit_event`]);
+///   issuance is audited by the CA service. CSR parse/signature failures, an ownership refusal and
 ///   database errors are not audited by this handler.
 /// - **FCS_COP.1**: CSR signature verification (proof of possession).
 ///
@@ -1540,6 +1606,49 @@ fn check_order_finalizable(
     Ok(())
 }
 
+/// Claim a `ready` order, issue its certificate and record the outcome.
+///
+// COMPLIANCE MAPPING:
+// - NIST 800-53: AC-3, SC-17 - one of several concurrent requests gets the
+//   order; AU-2, AU-12 - a failure is audited
+// - RFC 8555 §7.1.6 - ready -> processing -> valid / invalid
+async fn issue_for_order(
+    state: AcmeState,
+    ca_client: Arc<crate::ca_integration::AcmeCaClient>,
+    order: ostrich_db::models::AcmeOrder,
+    csr_der: Vec<u8>,
+    account_id: String,
+) -> Result<()> {
+    let repo = ostrich_db::repository::AcmeRepository::new(state.db_pool.clone());
+    let claimed = repo
+        .transition_order_status(order.id, "ready", "processing")
+        .await?;
+    let failure = if claimed.is_none() {
+        Error::OrderNotReady
+    } else {
+        let requested = RequestedValidity {
+            not_before: order.not_before,
+            not_after: order.not_after,
+        };
+        // Issues the certificate, stores it on the order and makes the order
+        // "valid". The account id is the actor for the CA's audit trail (AU-3).
+        let Err(e) = ca_client
+            .finalize_order(order.id, &csr_der, &account_id, &requested)
+            .await
+        else {
+            return Ok(());
+        };
+        // Not "ready" again: the CA may have issued before the error.
+        if let Err(db) = repo.update_order_status(order.id, "invalid").await {
+            tracing::error!(order_id = %order.order_id, error = %db, "failed to mark the order invalid");
+        }
+        e
+    };
+    let mut event = finalize_refusal_audit_event(&account_id, &order.order_id, &failure);
+    record_audit(state.audit_sink.as_ref(), &mut event).await;
+    Err(failure)
+}
+
 async fn finalize_order(
     State(state): State<AcmeState>,
     Path(id): Path<String>,
@@ -1632,31 +1741,27 @@ async fn finalize_order(
         return Err(e);
     }
 
-    // Update order status to processing
-    // RFC 8555 §7.1.6 - Order moves to "processing" while issuance is underway
-    let _processing_order = repo.update_order_status(db_order.id, "processing").await?;
-
-    // Issue certificate via CA service
     // RFC 8555 §7.4 - Order finalization triggers certificate issuance
     // NIST 800-53: SC-17 - PKI certificate issuance via CA
     // NIST 800-53: AU-2 - Certificate issuance is an auditable event (CA side)
-    let Some(ca_client) = state.ca_client.as_ref() else {
-        // NIST 800-53: SI-17 / fail-secure - never fake a certificate.
-        // Roll the order back from "processing" so the client may retry
-        // once CA integration is configured.
-        let _ = repo.update_order_status(db_order.id, "ready").await;
-        return Err(Error::ServerInternal(
-            "CA integration not configured".to_string(),
-        ));
-    };
+    // NIST 800-53: SI-17 / fail-secure - never fake a certificate. The order
+    // stays "ready", so the client may retry once the CA is configured.
+    let ca_client = state
+        .ca_client
+        .clone()
+        .ok_or_else(|| Error::ServerInternal("CA integration not configured".to_string()))?;
 
-    // AcmeCaClient::finalize_order issues the certificate, stores the
-    // certificate id on the order, and transitions the order to "valid".
-    // validated.account_id is a Uuid; the CA client takes a string actor id
-    // for the audit trail (NIST 800-53: AU-3 - subject identity).
-    let _certificate_id = ca_client
-        .finalize_order(db_order.id, &csr_der, &validated.account_id.to_string())
-        .await?;
+    // In a task of its own: a client that disconnects drops this handler, and
+    // must not leave the order "processing" with its outcome unrecorded.
+    tokio::spawn(issue_for_order(
+        state.clone(),
+        ca_client,
+        db_order,
+        csr_der,
+        validated.account_id.to_string(),
+    ))
+    .await
+    .map_err(|e| Error::ServerInternal(format!("Issuance task failed: {}", e)))??;
 
     // Re-fetch the order so the response reflects the post-issuance state
     // ("valid" status plus certificate URL). find_order_by_id takes the
@@ -3035,5 +3140,83 @@ mod tests {
         assert!(check_order_finalizable(&order, &ids, &rows, &ok, now).is_ok());
         let dns_only = [ident("dns", "example.com")];
         assert!(check_order_finalizable(&order, &dns_only, &[dns], &[], now).is_ok());
+    }
+
+    /// RFC 8555 §7.4 / SI-10 (POAM-2026-10-23-62): a date the server cannot
+    /// read refuses the order instead of being dropped.
+    #[test]
+    fn requested_validity_must_be_rfc3339() {
+        let request = |nb: Option<&str>, na: Option<&str>| NewOrderRequest {
+            identifiers: vec![],
+            not_before: nb.map(str::to_string),
+            not_after: na.map(str::to_string),
+        };
+        let parsed = parse_requested_validity(&request(
+            Some("2026-12-27T01:00:00+01:00"),
+            Some("2026-12-28T00:00:00Z"),
+        ))
+        .unwrap();
+        assert_eq!(
+            parsed.not_before.unwrap().to_rfc3339(),
+            "2026-12-27T00:00:00+00:00"
+        );
+        assert_eq!(
+            parsed.not_after.unwrap().to_rfc3339(),
+            "2026-12-28T00:00:00+00:00"
+        );
+        assert!(
+            parse_requested_validity(&request(None, None))
+                .unwrap()
+                .is_empty()
+        );
+
+        for bad in [
+            "",
+            "tomorrow",
+            "2026-12-28",
+            "2026-12-28T00:00:00",
+            "1798329600",
+        ] {
+            for r in [request(Some(bad), None), request(None, Some(bad))] {
+                assert!(
+                    matches!(parse_requested_validity(&r), Err(Error::Malformed(_))),
+                    "{bad:?}"
+                );
+            }
+        }
+    }
+
+    /// RFC 8555 §7.4: an order does not outlive the period in which its
+    /// requested validity can be issued.
+    #[test]
+    fn order_expires_when_its_validity_can_no_longer_be_issued() {
+        let now: UtcDateTime = "2026-12-27T00:00:00Z".parse().unwrap();
+        let expiry = |nb: Option<Duration>, na: Option<Duration>| {
+            order_expiry(
+                now,
+                &RequestedValidity {
+                    not_before: nb.map(|d| now + d),
+                    not_after: na.map(|d| now + d),
+                },
+            ) - now
+        };
+        assert_eq!(expiry(None, None), Duration::days(7));
+        assert_eq!(expiry(None, Some(Duration::days(30))), Duration::days(7));
+        assert_eq!(expiry(None, Some(Duration::hours(6))), Duration::hours(6));
+        assert_eq!(expiry(Some(Duration::hours(0)), None), Duration::hours(48));
+    }
+
+    /// AU-3: the record names the certificate an operator has to revoke; the
+    /// client sees no internals.
+    #[test]
+    fn withheld_certificate_is_named_in_the_audit_record() {
+        let id = Uuid::new_v4();
+        let e = Error::CertificateWithheld(id);
+        let ev = finalize_refusal_audit_event("acct-9", "order-xyz", &e);
+        assert_eq!(
+            ev.details.unwrap()["withheld_certificate_id"],
+            id.to_string()
+        );
+        assert_eq!(e.client_detail(), "Internal server error");
     }
 }

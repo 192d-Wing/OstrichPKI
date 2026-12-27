@@ -1,6 +1,6 @@
 # OstrichPKI Test Evidence Package
 
-**Document Version:** 2.13
+**Document Version:** 2.14
 **Last Updated:** 2026-12-27
 **NIAP Reference:** ATE_COV.1, ATE_FUN.1, ATE_IND.2
 **Total Tests:** 256 unit tests passing (January 2026 baseline). Latest recorded run: 1090 passed, 0 failed, 1 ignored, 2026-12-27 (§2.20, CI-form unit tests, local). Latest recorded CI live run: 2026-10-26, commit 2eb959a, live DB + SoftHSM 9 / 9, Helm 15 / 15, fuzz 0 crashes (§2.16)
@@ -1224,6 +1224,44 @@ migration, not recorded on `chrono`. `util::trusted_time::tests::test_get_certif
 failed once while its code was still on `chrono`: tests in that module share
 global state and run in parallel. It was not changed.
 
+### 2.21 Test Run 2026-12-27 (ACME requested validity, POAM-62)
+
+**Scope:** branch `claude/acme-requested-validity`, uncommitted, based on `main` @ 7dc9f8c (run record `target/agent-workflow/20261227-poam-62/`).
+An ACME order's `notBefore` / `notAfter` are issued exactly or refused.
+**Sources:** orchestrator runs; there is no `qa-report.md`. Host: macOS. Rows marked
+"scribe" were re-run by the compliance scribe on the final code. The live tests were
+also re-run on the final code (`issue_for_order`, `complete_order` included).
+
+| Gate | Command | Result | Counts / detail |
+|------|---------|--------|-----------------|
+| Workspace unit tests (CI form) | `cargo test --workspace --lib --bins --exclude ostrich-fuzz` | PASS | 1102 passed, 0 failed, 1 ignored (final code) |
+| ACME unit tests (scribe) | `cargo test -p ostrich-acme --lib --locked` | PASS | 132 passed, 0 failed, 0 ignored |
+| Validity rule (scribe) | `cargo test -p ostrich-x509 --lib --locked validity::` | PASS | 7 passed, 0 failed |
+| Live: CA issuance | `issuance_aia_e2e`, Postgres 18, **modified scratch copy** | PASS (not the CI form) | Requested dates in the certificate; a period beyond the profile refused with a Failure audit record |
+| Live: ACME to certificate | `ca_grpc_audit_e2e`, Postgres 18, **modified scratch copy** | PASS (not the CI form) | newOrder, database, mTLS gRPC and signed certificate; malformed, too long and backdated orders refused and not stored; order expiry; an order can be claimed for issuance only once; a refusal by the CA ends in `invalid` |
+| The same two live tests, unmodified, with SoftHSM (`integration-db.yml`) | - | **NOT RUN** | First run is the pull request's CI |
+| Real older ca-server, real rolling upgrade, third-party ACME clients | - | **NOT RUN** | - |
+
+**Main new tests:** `validity::tests` in `ostrich-x509`;
+`requested_validity_must_be_rfc3339`,
+`order_expires_when_its_validity_can_no_longer_be_issued`,
+`withheld_certificate_is_named_in_the_audit_record`,
+`issued_validity_must_match_the_order` and
+`requested_validity_is_checked_against_the_acme_profile` in `ostrich-acme`;
+`acme_order_validity_is_honoured` in `ca_grpc_audit_e2e`.
+
+**Known limits:** the local SoftHSM build crashes, so the two live tests ran in a
+scratch copy with a software CA key and with the CA's HSM-key check disabled. They
+are not evidence for the HSM path. The ACME test marks name control as proven in
+the database; it does not run a challenge. Withholding a certificate from an older
+CA is covered by unit tests of the comparison and of the audit record only. The
+evidence for the exclusive claim is the check that `transition_order_status` from
+`ready` to `processing` succeeds once and then returns `None`; the orchestrator
+reports that the check fails without the status condition. The two parallel HTTP
+finalize requests in the same test do not reliably collide. No test covers a client
+that disconnects during finalize, a server stop during issuance, a second challenge
+answer on a finished order, or an ACME audit record in the live test.
+
 ---
 
 ## 3. Unit Test Results
@@ -1852,3 +1890,4 @@ cargo tarpaulin --workspace --out Html --output-dir coverage/
 | 2.11 | 2026-10-26 | OstrichPKI Team | Added §2.18, the ACME wildcard and IP identifier run (branch `claude/acme-wildcard-identifiers`, uncommitted): `ostrich-acme` lib 125 / 0 / 0 (re-run by the scribe); `make test-unit` 870 / 0 (orchestrator gate after fix round 2); QA rounds 0-1 PASS; fuzz `fuzz_acme_order_identifier` (new) and mutation results (3 handler call-site survivors, QA-005) recorded; integration NOT RUN. Fix-round-2 tests are coder-reported, not QA-verified. §5.4: new fuzz row. Header "latest recorded run" updated |
 | 2.12 | 2026-10-28 | OstrichPKI Team | Added §2.19, the one-Cargo.lock run (branch `claude/fuzz-single-lockfile`, uncommitted; QA PASS, not re-run by the scribe): CI-form unit tests 1033 / 0 / 1 with `--exclude ostrich-fuzz`; `make test-unit` 894 / 0 / 1; clippy and build include all 12 fuzz targets; unit-graph exclusion proof; guard mutations; all 12 fuzz targets build and smoke-run (4 previously broken fixed); `cargo audit` / `cargo deny` fail only on RUSTSEC-2026-0414 (615 crates); macOS doctest dyld failure recorded as environmental; Docker, GitLab, Linux fuzz and tarpaulin NOT RUN. §5.2: 2026-10-28 note. §5.4: smoke row and a note that the four January rows are unsupported (targets did not compile; third-party parsers only, POAM-2026-10-23-61). Header version and "latest recorded run" updated |
 | 2.13 | 2026-12-27 | OstrichPKI Team | Added §2.20, the advisory remediation and chrono to jiff run (branch `claude/advisory-remediation-2026-12`, uncommitted, based on `main` @ 08ec083; QA PASS): timestamp contract tests, old/new output comparison, session-timeout and scheduler tests, `cargo audit` exit 0. CI, live Postgres, live NATS, Docker and Linux NOT RUN. §5.2: 2026-12-27 note, including 7 npm development-scope advisories found and fixed. Header version and "latest recorded run" updated |
+| 2.14 | 2026-12-27 | OstrichPKI Team | Added §2.21, the ACME requested-validity run (branch `claude/acme-requested-validity`, uncommitted, based on `main` @ 7dc9f8c): 132 `ostrich-acme` and 7 validity unit tests (re-run by the scribe); two live tests in a modified scratch copy with a software CA key. The unmodified live tests with SoftHSM, CI and an older CA NOT RUN |

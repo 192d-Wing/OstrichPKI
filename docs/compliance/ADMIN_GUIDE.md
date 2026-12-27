@@ -1,6 +1,6 @@
 # OstrichPKI Administrative Guidance
 
-**Document Version:** 1.7
+**Document Version:** 1.8
 **Last Updated:** 2026-12-27
 **NIAP Reference:** AGD_OPE.1 - Operational User Guidance
 **Audience:** CA Administrators, Operations Staff, Security Officers
@@ -489,7 +489,8 @@ stores anything:
 ### 3.8 Upgrade Checks: Date Range and Session Timeouts
 
 Applies to the first release after 0.17.0 (2026-12-27 change, not yet
-released). Do both checks **before** you upgrade.
+released). Do checks 1 and 2 **before** you upgrade, and follow the order in
+item 3.
 
 **1. Dates past year 9999.** The new version cannot read a date after
 9999-12-31. An ACME order that holds one can no longer be loaded. In the
@@ -503,9 +504,13 @@ WHERE not_before >= TIMESTAMPTZ '10000-01-01 00:00:00+00'
 ```
 
 If it returns rows, back up the database, then set the out-of-range column to
-`NULL` in those rows. acme-server does not use these two columns for issuance
-(POAM-2026-10-23-62), so no certificate changes. The query has not been run
-against a live database by the project.
+`NULL` in those rows. The new version issues exactly the dates stored in these
+two columns, so this changes the order: with a column set to `NULL`, that date
+comes from the certificate profile. For an order that is not finished, that is
+what the old version did as well. If the client must not get the profile's
+lifetime, also set `status` to `invalid`, so that it places a new order.
+Certificates already issued do not change. The project has not run the query
+against a live database.
 
 notify-server skips a `schedules` row it cannot read (for example a
 `notification_time` of `24:00:00`) and sends no expiry notices for that
@@ -515,6 +520,48 @@ certificate. Alert on its log message `schedule row cannot be read`.
 session timeouts are out of range. Check the configuration file of each against
 [Appendix B.5](#b5-session-timeout-configuration-fta_ssl1). The defaults and the
 shipped configurations are in range.
+
+**3. Upgrade ca-server first, then every acme-server replica.** An ACME order can
+ask for certificate dates (`notBefore` / `notAfter`). The new acme-server passes
+them to the CA; an older ca-server ignores them.
+
+| Versions running | Result for an order with dates |
+|------------------|--------------------------------|
+| New ca-server, old acme-server | As before the upgrade: the dates are ignored and the certificate gets the profile's full lifetime |
+| Old ca-server, new acme-server | A new order fails with `serverInternal` (500), because an older CA does not list the ACME profile. For an order that already exists, the CA issues a certificate with the wrong dates; acme-server withholds it and the order becomes `invalid` |
+| Old and new acme-server replicas together | An old replica can finalize an order that a new one accepted, and the client gets the full lifetime. Keep the overlap short |
+
+Orders without dates are not affected. Orders open during the upgrade keep the
+dates stored in the database. If the CA cannot issue them, the order becomes
+`invalid` when the client finalizes it. The old version dropped dates it could
+not read, so such an order still gets the profile's lifetime; it expires within
+7 days.
+
+**Revoke withheld certificates.** A withheld certificate is valid and must be
+revoked by hand. Look in the audit log for `finalize_order` records with outcome
+Failure that have `withheld_certificate_id` in their details, and revoke that
+certificate ([Section 4.2](#42-certificate-revocation)).
+
+**Rules for requested dates.** The client gets exactly the dates it asked for, or
+an error:
+
+- Dates are RFC 3339. A date that cannot be read is refused with `malformed`.
+  Fractions of a second are dropped, and the order shows the resulting value.
+- `notBefore` must be within 48 hours of issuance, before or after.
+- `notAfter` must be in the future and at most the profile's `validity_days`
+  after `notBefore` (90 days for `acme-default`). There is no allowance for clock
+  differences: without `notBefore`, the period starts at the server's current
+  time, so a client that asks for the full 90 days can be refused if its clock is
+  ahead. The error names the latest date allowed.
+- The order expires when its dates can no longer be issued, after 7 days at the
+  latest.
+
+**Failed orders.** An order whose issuance fails for any reason becomes `invalid`,
+and the client places a new order. If acme-server stops during issuance, the order
+stays `processing` and does not recover (POAM-2026-10-23-68); the client places a
+new order here too. In both cases the CA may still have issued a certificate:
+search the CA's `certificate_issuance` audit records for the order's database id
+(`acme_orders.id`) in `request_id`.
 
 ---
 
@@ -1470,3 +1517,4 @@ Complete this checklist before placing OstrichPKI into production:
 | 1.5 | 2026-10-26 | OstrichPKI Team | New Section 3.7 ACME dns-01 resolvers (`ACME_DNS01_RESOLVERS` / `--dns01-resolvers`, Helm `acme.dns01Resolvers`, defaults, refusals, DNSSEC-validating resolver on a trusted segment, negative-cache TTL cap, subscriber-visible behaviour changes); Appendix A variable and Appendix C.6 checklist item. Header version 1.3 → 1.5 (1.4 had not updated it). Branch `claude/dns01-resolver-fix`, uncommitted |
 | 1.6 | 2026-10-26 | OstrichPKI Team | Section 3.7: wildcard orders now supported (dns-01 only), IP identifiers http-01 only, 100-identifier cap, no issuance-name policy yet (POAM-2026-10-23-56), pre-upgrade authorizations unusable, ACME audit records and best-effort sink. Branch `claude/acme-wildcard-identifiers`, uncommitted |
 | 1.7 | 2026-12-27 | OstrichPKI Team | New Section 3.8 upgrade checks (dates past year 9999 in `acme_orders`, session timeouts); Appendix B.5: web-ui and npe-portal timeout settings and startup limits. Branch `claude/advisory-remediation-2026-12`, uncommitted, based on `main` @ 08ec083 |
+| 1.8 | 2026-12-27 | OstrichPKI Team | Section 3.8: corrected the reason given for setting out-of-range `acme_orders` dates to `NULL` (the columns are now used for issuance); new item 3 with the upgrade order (ca-server first, then every acme-server replica), withheld certificates, the rules for requested dates and failed orders (POAM-2026-10-23-62). Branch `claude/acme-requested-validity`, uncommitted, based on `main` @ 7dc9f8c |

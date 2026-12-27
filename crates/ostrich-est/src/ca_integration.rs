@@ -255,6 +255,8 @@ impl EstCaClient {
             csr_der: csr_der.to_vec(),
             // Tie the issued certificate to this EST enrollment (FDP_CER_EXT.2).
             request_id: enrollment_id.to_string(),
+            not_before: None,
+            not_after: None,
         };
 
         // H3 - issue_certificate is a NON-IDEMPOTENT mutation, so it must NOT be

@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 >   `0 < inactivityTimeoutSecs <= absoluteTimeoutSecs <= 604800` (7 days). The defaults are fine.
 > - Dates past year 9999 can no longer be read from the database. Check that this returns no rows:
 >   `SELECT order_id FROM acme_orders WHERE not_before >= TIMESTAMPTZ '10000-01-01 00:00:00+00' OR not_after >= TIMESTAMPTZ '10000-01-01 00:00:00+00';`
+> - Upgrade ca-server first, then every acme-server replica. With an older ca-server, ACME orders
+>   that ask for dates fail. Orders without dates are not affected. See ADMIN_GUIDE §3.8.
 
 ### Security
 
@@ -43,6 +45,35 @@ the build-tool advisories the Web UI gate does not check. No new advisory except
   7.1.2 (one critical, two high), **typescript-eslint** 8.62.0 -> 8.77.0 for **minimatch** 11
   (two moderate), and **semver** 7.8.6 (moderate). A full `pnpm audit` now reports nothing.
 - Removed the unused `oauth2` dependency (POAM-2026-10-23-23).
+
+#### ACME issues the validity an order asks for
+
+An order's `notBefore` / `notAfter` used to be echoed back but ignored: the certificate got the
+profile's full lifetime, and a date that could not be read was dropped.
+
+> **Behaviour change.** The certificate now carries exactly the requested dates, or newOrder answers
+> `malformed`. `notAfter` must fall within the profile's `validity_days`, and `notBefore` within 48
+> hours of issuance. Fractions of a second are dropped. Orders without dates are unchanged.
+
+Closes POAM-2026-10-23-62.
+
+##### ostrich-acme
+
+- An order with dates expires as soon as they can no longer be issued (at most 7 days, as before).
+- A certificate that does not match its order is never delivered. The audit record names it so that
+  it can be revoked.
+- Concurrent finalize requests for one order can no longer each get a certificate.
+- An order whose issuance fails becomes `invalid`; it used to stay `processing` forever. A client
+  that disconnects during finalize no longer interrupts issuance.
+- Answering a challenge again no longer reopens a finished order.
+
+##### ostrich-ca
+
+- `IssueCertificateRequest` has optional `not_before` / `not_after`. The CA enforces the limits above
+  itself and audits the requested dates and the reason for a refusal.
+- gRPC `ListProfiles` returns the CA's registered profiles. It used to return six fixed examples.
+- **NIST 800-53**: SI-10, SC-17, AU-3, AC-3. **NIAP PP-CA**: FDP_CER_EXT.1, FAU_GEN.1.
+  **RFC 8555** §7.1.6, §7.4
 
 #### Session timeouts are checked at startup
 
