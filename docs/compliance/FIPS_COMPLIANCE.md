@@ -1,7 +1,7 @@
 # FIPS Cryptographic Standards Compliance Matrix
 
-**Document Version:** 2.5
-**Date:** 2026-10-26
+**Document Version:** 2.6
+**Date:** 2026-12-27
 **OstrichPKI Version:** 0.15.0
 **Compliance Status:** Enhanced (70-75%)
 
@@ -36,7 +36,7 @@ CMVP certificate. See [Cryptographic Module Validation](#fips-140-2--fips-140-3-
 signing/verification/key-generation run inside the AWS-LC FIPS 140-3 module via
 `aws-lc-rs` (workspace `fips` feature). The previous non-FIPS backends — `ring`
 (ECDSA/Ed25519) and the pure-Rust `rsa` crate — have been removed from
-`ostrich-crypto`. Since 2026-12-27 (pending merge) no shipped crate depends on
+`ostrich-crypto`. Since 2026-12-27 (PR #252) no shipped crate depends on
 `rsa`; `rsa` 0.10.0 is used only by tests and benches. Verified by live OpenSSL interop
 ([tests/integration/fips_signature_openssl_interop.rs](../../tests/integration/fips_signature_openssl_interop.rs)).
 
@@ -1253,6 +1253,7 @@ allowed_pqc_algorithms = [
 | 2.3 | 2026-10-26 | OstrichPKI Team | Dependabot alert remediation: no algorithm, parameter set, module or self-test changed (hickory DNS and web-ui build-chain lockfile updates only). Challenge-token item corrected: DNS-01 validation is non-functional (POAM-2026-10-23-41); no FIPS claim changed |
 | 2.4 | 2026-10-26 | OstrichPKI Team | ACME dns-01 resolver fix (branch `claude/dns01-resolver-fix`, uncommitted): no algorithm, parameter set, module or self-test changed; the dns-01 digest code is unchanged. FIPS 180-4: recorded that the dns-01 and tls-alpn-01 key-authorization SHA-256 uses RustCrypto `sha2` (pre-existing, outside the AWS-LC module; not validated-module evidence). Challenge-token item: DNS-01 validation functional (POAM-41 narrowed); stays 🟡 because tokens are UUID v4, not DRBG output. No FIPS claim raised |
 | 2.5 | 2026-10-26 | OstrichPKI Team | ACME wildcard identifiers (branch `claude/acme-wildcard-identifiers`, uncommitted): no algorithm, parameter set, module or self-test changed (identifier validation, challenge offering, finalize binding and audit records only). Challenge-token line reference refreshed (rest.rs line 767); tokens are still UUID v4 |
+| 2.6 | 2026-12-27 | OstrichPKI Team | FIPS 186-5: the note that no shipped crate depends on `rsa` refers to the merged PR #252. No algorithm, parameter set, module or self-test changed |
 
 ---
 

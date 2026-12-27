@@ -1,7 +1,7 @@
 # OstrichPKI Security Target
 
-**Document Version:** 1.9
-**Document Date:** January 2026 (revised 2026-10-26)
+**Document Version:** 1.10
+**Document Date:** January 2026 (revised 2026-12-27)
 **Protection Profile:** NIAP Protection Profile for Certification Authorities (PP-CA) v2.1
 **Common Criteria Version:** 3.1 Release 5
 **Assurance Level:** EAL2+ (ALC_FLR.2)
@@ -806,6 +806,7 @@ All SFR dependencies are satisfied per PP-CA v2.1 analysis.
 | 1.7 | 2026-10-26 | OstrichPKI Team | Dependabot alert remediation. ALC_FLR.2: dependency-gate claim qualified to RustSec advisories; npm gate limits and unscanned npe-portal SPA noted. AVA_VAN.2: 2026-10-26 local result recorded. No assurance claim changed |
 | 1.8 | 2026-10-26 | OstrichPKI Team | web-ui react-router v7 migration (branch `claude/react-router-v7`, uncommitted). ALC_FLR.2: remediation record added (GHSA-wrjc-x8rr-h8h6 and GHSA-337j-9hxr-rhxg, POAM-39 closed pending commit, proposed window missed). AVA_VAN.2: full web-ui `pnpm audit` 0 recorded; new POA&M items 43 (BFF proxy path decoding) and 44 (no web-ui test runner). No assurance claim changed |
 | 1.9 | 2026-10-26 | OstrichPKI Team | ACME dns-01 resolver fix (uncommitted branch `claude/dns01-resolver-fix`). Added assumption A.DNS_RESOLVER and objective OE.DNS_RESOLVER (DNSSEC-validating recursive resolver on a trusted segment; SC-21 inherited, not in the TOE; POAM-41) and a port 53 row in Section 11.3. Proposed by the compliance scribe; not yet reviewed against the PP-CA assumption set. No SFR or assurance claim changed |
+| 1.10 | 2026-12-27 | OstrichPKI Team | AVA_VAN.2: CI result of the dependency gate for `rsa` 0.10.0 (PR #252). No SFR claim or status changed |
 
 ---
 
@@ -1002,7 +1003,7 @@ This section describes how OstrichPKI satisfies each Security Assurance Requirem
 **Evidence:**
 
 - Dependabot alerts enabled
-- `cargo audit --deny warnings` in the CI dependency gate — fails the workflow on new advisories; not yet a required check (POA&M). Last recorded result: 0 vulnerabilities, 0 warnings on 2026-10-23 (642 crates; local run) after remediating 18 vulnerabilities and 4 warnings found on `main`. Latest local result: 2026-10-24 (dependency cleanup, not yet in CI), exit 0, 614 crates, with 3 accepted advisories (RUSTSEC-2023-0071, RUSTSEC-2024-0436, RUSTSEC-2025-0134). 2026-12-27 (`rsa` 0.10.0, pending merge, not yet in CI): exit 0, 614 crates, with 2 accepted advisories (RUSTSEC-2024-0436, RUSTSEC-2025-0134)
+- `cargo audit --deny warnings` in the CI dependency gate — fails the workflow on new advisories; not yet a required check (POA&M). Last recorded result: 0 vulnerabilities, 0 warnings on 2026-10-23 (642 crates; local run) after remediating 18 vulnerabilities and 4 warnings found on `main`. Latest local result: 2026-10-24 (dependency cleanup, not yet in CI), exit 0, 614 crates, with 3 accepted advisories (RUSTSEC-2023-0071, RUSTSEC-2024-0436, RUSTSEC-2025-0134). 2026-12-27 (`rsa` 0.10.0, PR #252; green in CI on `main` @ 7085863, [run 52178334766](https://github.com/192d-Wing/OstrichPKI/actions/runs/52178334766)): local exit 0, 614 crates, with 2 accepted advisories (RUSTSEC-2024-0436, RUSTSEC-2025-0134)
 - 2026-10-26 (Dependabot alert remediation; local only, first CI run pending): 19 of 21 open Dependabot alerts remediated by lockfile updates, including 3 hickory-resolver GHSAs that `cargo audit` did not report (no RustSec alias). `cargo audit --deny warnings` exit 0 (1378 advisories, 614 crates); full web-ui `pnpm audit` 28 → 2 moderate. The 2 remaining react-router v6 advisories are on the POA&M (POAM-2026-10-23-39)
 - 2026-10-26, later (web-ui react-router v7 migration; local only, CI not run): full web-ui `pnpm audit` "No known vulnerabilities found" after the move to `react-router` 7.18.4 (POAM-2026-10-23-39 closed pending commit). The CI npm gate form is unchanged (`--prod --audit-level=high`, POAM-2026-10-23-42)
 - `cargo deny check` (cargo-deny 0.20.2) passes locally on 2026-10-23 (`advisories ok, bans ok, licenses ok, sources ok`) with crate-scoped license exceptions; first CI run pending (POA&M POAM-2026-10-23-06, closed pending CI)

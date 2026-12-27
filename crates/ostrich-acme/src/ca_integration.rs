@@ -52,6 +52,14 @@ fn check_against_profile(
         .map_err(|e| Error::Malformed(e.to_string()))
 }
 
+/// Upper bound on one request for a certificate, connect retries included.
+pub(crate) const ISSUANCE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// The requestor the CA records for an ACME account's certificates.
+pub(crate) fn ca_requestor(account_id: &str) -> String {
+    format!("acme::{account_id}")
+}
+
 /// Ask the CA for one certificate. Issuance is not idempotent, so a request
 /// the CA may have received is never sent again.
 ///
@@ -195,7 +203,7 @@ impl AcmeCaClient {
             subject: Some(proto_subject),
             subject_alt_names,
             public_key: public_key_der,
-            requestor: format!("acme::{}", account_id),
+            requestor: ca_requestor(account_id),
             metadata,
             // Forward the CSR so the CA verifies proof-of-possession (RFC 2986).
             csr_der: csr_der.to_vec(),
@@ -205,8 +213,9 @@ impl AcmeCaClient {
             not_after: requested.not_after.map(|t| t.timestamp()),
         };
 
-        let issued = issue_once(&self.grpc_client, request)
+        let issued = tokio::time::timeout(ISSUANCE_TIMEOUT, issue_once(&self.grpc_client, request))
             .await
+            .map_err(|_| Error::ServerInternal("CA service call timed out".to_string()))?
             .map_err(|e| Error::ServerInternal(format!("CA service call failed: {}", e)))?;
 
         // Parse certificate ID
