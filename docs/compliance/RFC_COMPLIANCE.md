@@ -278,85 +278,24 @@ extension (uncommon) remains.
 
 #### §6: Certification Path Validation
 
-**Status:** 🟢 **Implemented** - **Phase 15 Complete**
+**Status:** 🟡 **Partial** (corrected 2026-12-27; previously "Implemented")
 
 **Requirement:** Path validation algorithm per §6.1
 
-**Implementation:**
+The `ostrich-x509` path validator was removed on 2026-12-27: it did not verify signatures,
+revocation, name constraints or policies, and no service used it (POAM-2026-10-23-70).
+Certificates are validated only during TLS handshakes, as described below. §6.3 (CRL
+validation) is not implemented.
 
-- [validation/mod.rs](../../crates/ostrich-x509/src/validation/mod.rs) - Complete validation module
-- [validation/path_validator.rs](../../crates/ostrich-x509/src/validation/path_validator.rs) - RFC 5280 §6.1 algorithm
-- [validation/trust_anchor.rs](../../crates/ostrich-x509/src/validation/trust_anchor.rs) - Trust anchor management
-- [validation/path_builder.rs](../../crates/ostrich-x509/src/validation/path_builder.rs) - Chain building
-- [validation/extensions.rs](../../crates/ostrich-x509/src/validation/extensions.rs) - Extension helpers
-- [validation/name_constraints.rs](../../crates/ostrich-x509/src/validation/name_constraints.rs) - Name constraints
-- [validation/policy.rs](../../crates/ostrich-x509/src/validation/policy.rs) - Policy processing
-- [validation/revocation.rs](../../crates/ostrich-x509/src/validation/revocation.rs) - OCSP/CRL integration
-
-**RFC 5280 §6.1 Algorithm Steps:**
-
-✅ **§6.1.1 - Inputs**: ValidationContext with trust anchors, validation time, policy parameters
-
-✅ **§6.1.2 - Initialization**: ValidationState with working issuer name, public key, path length
-
-🟡 **§6.1.3 - Basic Certificate Processing**. Corrected 2026-12-27: (a), (c), (e) and (f)
-are not performed, and no service uses this validator (POAM-2026-10-23-70):
-- (a) Signature verification (crypto provider integration ready)
-- (b) Validity period checking
-- (c) Revocation checking (OCSP/CRL framework)
-- (d) Issuer name verification
-- (e) Name constraints processing
-- (f) Policy processing (simplified any-policy mode)
-- (g) Unknown critical extension detection
-- (j) Basic constraints validation
-- (k) Key usage validation for CA certificates
-
-✅ **§6.1.4 - Preparation for Next Certificate**: Working public key update
-
-✅ **§6.1.5 - Wrap-Up Procedure**: Final policy tree validation
-
-✅ **§6.1.6 - Outputs**: ValidationResult with chain, trust anchor, errors
-
-**Features Implemented:**
-
-- ✅ Trust anchor store (in-memory with database-ready design)
-- ✅ Certificate chain building
 - ✅ **CA hierarchy issuance** (root → intermediate → leaf): a root CA can sign a
   subordinate (intermediate) CA certificate via `ostrich-init --subordinate-of`
   (basicConstraints CA=true with pathLenConstraint per §4.2.1.9, AKI=parent SKI),
   and issued leaves carry SKI (own key id) + AKI (issuer key id) so paths build
   reliably (`tools/ostrich-init/src/main.rs`, `ostrich-ca/src/issuance.rs`)
-- ✅ Path validation with multiple validation steps
-- ✅ Basic constraints enforcement (CA flag, pathLenConstraint)
-- ✅ Key usage validation
-- ✅ Validity period checking
-- ✅ Name constraints framework
-- ✅ Certificate policy framework (any-policy mode)
-- ✅ Revocation checking framework (OCSP/CRL ready)
-- ✅ Configurable AIA fetching (default: disabled per user requirement)
-- ✅ CRL size limits (10MB max per user requirement)
 
-**Test Coverage:**
-
-- 80 unit tests covering all validation steps
-- Trust anchor CRUD operations
-- Chain building scenarios
-- Validity period edge cases
-- Error handling for all failure modes
-
-**Compliance Notes:**
-
-- User-approved design decisions implemented:
-  - Trust anchors: Both API and config file support
-  - AIA fetching: Configurable (default disabled)
-  - Policy processing: Simplified any-policy mode with future enhancement path
-- NIAP PP-CA FIA_X509_EXT.1 gap CLOSED
-- NIST 800-53 SC-17 requirement MET
-
-**TLS peer path validation (separate code path):** mTLS listeners
+**TLS peer path validation:** mTLS listeners
 (`crates/ostrich-common/src/tls.rs`, `WebPkiClientVerifier`) and rustls clients
-validate peer chains with **rustls-webpki 0.103.16**, not with the
-`ostrich-x509` validator above. Since 2026-10-23:
+validate peer chains with **rustls-webpki 0.103.16**. Since 2026-10-23:
 
 - RUSTSEC-2026-0382 is fixed (0.103.13 accepted some distrusted intermediates)
 - TLS peer path validation additionally rejects certificates whose SPKI is on
@@ -2221,6 +2160,7 @@ consumed by the TAMP messages above.
 | 2.15 | 2026-12-27 | OstrichPKI Team | RFC 8555 §6.2: RSA account-key encoding and RS256 test evidence (branch `pr/clever-shirley-b09b88`, uncommitted, based on `main` @ f1e62ad). No status changed |
 | 2.16 | 2026-12-27 | OstrichPKI Team | RFC 8555 §7.1.6 and §7.4: an order interrupted by a server stop no longer stays `processing` (POAM-2026-10-23-68, closed pending merge). POAM-65 statement updated after PR #251. No status changed. Branch `claude/acme-stuck-orders`, uncommitted, based on `main` @ 7085863 |
 | 2.17 | 2026-12-27 | OstrichPKI Team | §5: `parse_crl` stub removed (POAM-2026-10-23-64, closed pending merge; branch `claude/x509-parse-crl`, uncommitted, based on `main` @ 6a58e1b). §6.1.3 corrected to partial: signatures, revocation, name constraints and policies are not checked (POAM-2026-10-23-70) |
+| 2.18 | 2026-12-27 | OstrichPKI Team | §6 corrected from Implemented to Partial: the unused, incomplete path validator is removed (POAM-2026-10-23-70, closed pending merge; branch `claude/x509-remove-path-validator`, uncommitted, based on `main` @ dc1e568) |
 
 ---
 
@@ -2248,10 +2188,9 @@ the RFC 4055 deviation below is unchanged.
 **Deviation (pre-existing, RFC 4055 §3.1):** RSA-PSS is not used for X.509
 signing. RSA CA keys sign certificates, CRLs and OCSP responses with
 sha256WithRSAEncryption (PKCS#1 v1.5). The X.509 layer cannot encode
-RSASSA-PSS-params, and the parser and path validator map id-RSASSA-PSS to
-RSA-PSS SHA-256 without reading the parameters
-([parser.rs](../../crates/ostrich-x509/src/parser.rs),
-[path_validator.rs](../../crates/ostrich-x509/src/validation/path_validator.rs)).
+RSASSA-PSS-params, and the parser maps id-RSASSA-PSS to RSA-PSS SHA-256
+without reading the parameters
+([parser.rs](../../crates/ostrich-x509/src/parser.rs)).
 POA&M: POAM-2026-10-23-20.
 
 ### RFC 7030 mTLS health-probe boundary

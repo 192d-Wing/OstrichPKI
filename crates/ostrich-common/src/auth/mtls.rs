@@ -6,7 +6,6 @@
 //!
 //! ## NIAP PP-CA v2.1 SFRs
 //! - FIA_UAU.1: User Authentication - certificate-based authentication
-//! - FIA_X509_EXT.1: X.509 Certificate Validation
 //! - FIA_X509_EXT.2: X.509 Certificate Authentication
 //!
 //! ## NIST 800-53 Rev 5
@@ -33,20 +32,23 @@
 //!     │              │              │
 //!     ▼              ▼              ▼
 //! ┌─────────┐  ┌──────────┐  ┌──────────┐
-//! │ Validate│  │ Extract  │  │ Map DN   │
+//! │ Limit   │  │ Extract  │  │ Map DN   │
 //! │ Chain   │  │ Subject  │  │ to User  │
-//! │ (x509)  │  │ DN       │  │ Account  │
+//! │ Depth   │  │ DN       │  │ Account  │
 //! └─────────┘  └──────────┘  └──────────┘
 //! ```
 //!
 //! # Certificate Validation
 //!
-//! Per RFC 5280 §6, validates:
-//! - Certificate chain to trusted CA
-//! - Validity period (notBefore/notAfter)
-//! - Revocation status (CRL/OCSP)
-//! - Key usage extensions (digitalSignature or keyAgreement)
-//! - Extended key usage (clientAuth OID)
+//! The TLS stack (rustls `WebPkiClientVerifier`) validates the chain, the
+//! validity period and, if the extension is present, the clientAuth EKU during
+//! a full handshake. This provider only maps the subject to an account (the
+//! depth limit has no effect today: callers pass the leaf only). Never give it
+//! a certificate TLS has not verified.
+//!
+//! Not checked: revocation (POAM-2026-10-23-27), a missing EKU extension and
+//! key usage (POAM-2026-10-23-71), and expiry after the full handshake, on open
+//! connections and resumed sessions (POAM-2026-10-23-72).
 //!
 //! # User Mapping
 //!
@@ -70,27 +72,13 @@ use super::{
 /// Certificate authentication configuration
 #[derive(Debug, Clone)]
 pub struct CertificateAuthConfig {
-    /// Require certificate to have clientAuth EKU
-    pub require_client_auth_eku: bool,
-
-    /// Require certificate to have digitalSignature key usage
-    pub require_digital_signature: bool,
-
-    /// Validate certificate revocation (CRL/OCSP)
-    pub check_revocation: bool,
-
     /// Maximum certificate chain depth
     pub max_chain_depth: usize,
 }
 
 impl Default for CertificateAuthConfig {
     fn default() -> Self {
-        Self {
-            require_client_auth_eku: true,
-            require_digital_signature: true,
-            check_revocation: true,
-            max_chain_depth: 5,
-        }
+        Self { max_chain_depth: 5 }
     }
 }
 
@@ -131,7 +119,7 @@ pub trait CertificateUserRepository: Send + Sync {
 ///
 /// # COMPLIANCE MAPPING
 /// - NIAP PP-CA: FIA_UAU.1 - Certificate authentication
-/// - NIAP PP-CA: FIA_X509_EXT.1 - Certificate validation
+/// - NIAP PP-CA: FIA_X509_EXT.2 - Certificate authentication
 /// - NIST 800-53: IA-5(2) - PKI-based authentication
 ///
 /// # Example
@@ -176,19 +164,12 @@ impl CertificateAuthProvider {
         }
     }
 
-    /// Validate certificate chain
-    ///
-    /// # COMPLIANCE MAPPING
-    /// - RFC 5280 §6: Certificate Path Validation
-    /// - NIAP PP-CA: FIA_X509_EXT.1.1 - Certificate validation
+    /// Check the depth of a chain that TLS has already verified, and return its
+    /// subject DN
     ///
     /// # Validation Steps
     /// 1. Chain depth check
-    /// 2. Certificate parsing
-    /// 3. Validity period check
-    /// 4. Key usage validation
-    /// 5. Extended key usage validation
-    /// 6. Revocation status check (if enabled)
+    /// 2. Certificate parsing and subject extraction
     async fn validate_certificate_chain(&self, cert_chain: &[Vec<u8>]) -> AuthResult<String> {
         if cert_chain.is_empty() {
             return Err(AuthError::CertificateValidationFailed {
@@ -214,13 +195,12 @@ impl CertificateAuthProvider {
         // WebPkiClientVerifier) during the handshake before this provider runs;
         // the bytes here are the already-verified peer certificate. This step
         // maps that verified certificate to an account by its subject DN.
-        // POAM: add standalone path validation for any non-TLS caller.
         let subject_dn = self.extract_subject_dn(end_entity_cert)?;
 
         debug!(
             subject_dn = %subject_dn,
             chain_length = cert_chain.len(),
-            "Certificate chain validated"
+            "Certificate subject extracted"
         );
 
         Ok(subject_dn)

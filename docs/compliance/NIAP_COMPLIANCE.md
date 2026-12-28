@@ -1338,10 +1338,10 @@ Argon2::default()  // Uses secure default parameters
 
 **✅ Certificate-Based Authentication:**
 
-- `MtlsCertAuthProvider` implements `AuthProvider` trait
-- X.509 certificate validation using FIA_X509_EXT.1 path validator
+- `CertificateAuthProvider` implements `AuthProvider` trait
+- X.509 certificate validation by rustls-webpki during the TLS handshake
 - Subject DN extraction and user mapping
-- Integration with certificate revocation checking
+- Revocation is not checked for account certificates (POAM-2026-10-23-27)
 
 **✅ Authentication Enforcement:**
 
@@ -1443,60 +1443,17 @@ Router::new()
 
 **Status:** 🟡 **Partial** (corrected 2026-12-27; previously "Implemented")
 
-**Correction 2026-12-27 (POAM-2026-10-23-70):** the `ostrich-x509` path validator does not verify
-signatures, name constraints, policies or revocation: those calls are commented out or stubs. No
-service uses it. Where the lists below call them implemented or a "framework", the code is not
-called. TLS peers are validated by rustls-webpki, described at the end of this section.
-
 **Requirement:** The TSF shall validate certificates in accordance with RFC 5280 path validation algorithm.
 
-**Implementation:**
-
-- [crates/ostrich-x509/src/validation/mod.rs](../../crates/ostrich-x509/src/validation/mod.rs) - Validation module
-- [crates/ostrich-x509/src/validation/path_validator.rs](../../crates/ostrich-x509/src/validation/path_validator.rs) - RFC 5280 §6.1 algorithm
-- [crates/ostrich-x509/src/validation/trust_anchor.rs](../../crates/ostrich-x509/src/validation/trust_anchor.rs) - Trust anchor store
-- [crates/ostrich-x509/src/validation/path_builder.rs](../../crates/ostrich-x509/src/validation/path_builder.rs) - Chain building
-- [crates/ostrich-x509/src/validation/extensions.rs](../../crates/ostrich-x509/src/validation/extensions.rs) - Extension helpers
-- [crates/ostrich-x509/src/validation/name_constraints.rs](../../crates/ostrich-x509/src/validation/name_constraints.rs) - Name constraints
-- [crates/ostrich-x509/src/validation/policy.rs](../../crates/ostrich-x509/src/validation/policy.rs) - Policy processing
-- [crates/ostrich-x509/src/validation/revocation.rs](../../crates/ostrich-x509/src/validation/revocation.rs) - OCSP/CRL integration
-- [crates/ostrich-x509/src/parser.rs:326-355](../../crates/ostrich-x509/src/parser.rs#L326-L355) - CSR signature verification
-
-**Evidence:**
-
-- ✅ RFC 5280 §6.1 path validation algorithm
-- ✅ Certificate chain building to trust anchor
-- ✅ Signature verification framework (crypto provider integration)
-- ✅ Validity period checking
-- ✅ Basic constraints enforcement (CA flag, path length)
-- ✅ Key usage validation for CA certificates
-- ✅ Name constraints processing framework
-- ✅ Certificate policy framework (simplified any-policy mode)
-- ✅ Revocation checking framework (OCSP/CRL integration points)
-- ✅ CSR signature verification (proof-of-possession)
-- ✅ Subject DN parsing from CSR (RFC 4514)
-- ✅ SAN extraction from CSR extension requests
-- ✅ 80 unit tests covering all validation steps
-
-**RFC 5280 §6.1 Algorithm Steps:**
-
-- ✅ §6.1.1 - Inputs: ValidationContext with trust anchors, validation time, policy parameters
-- ✅ §6.1.2 - Initialization: ValidationState with working issuer name, public key, path length
-- ✅ §6.1.3 - Basic Certificate Processing: All steps (a-k, n)
-- ✅ §6.1.4 - Preparation for Next Certificate: Working public key update
-- ✅ §6.1.5 - Wrap-Up Procedure: Final policy tree validation
-- ✅ §6.1.6 - Outputs: ValidationResult with chain, trust anchor, errors
-
-**Integration Features:**
-
-- ✅ Configurable AIA fetching (default: disabled for security)
-- ✅ CRL size limits (10MB max for DoS prevention)
-- ✅ Trust anchor provisioning via both API and config file
-- ✅ OCSP/CRL revocation checking framework
+**Implementation:** certificates are validated during TLS handshakes by rustls-webpki, described
+below. The incomplete `ostrich-x509` path validator, which no service used, was removed on
+2026-12-27 (POAM-2026-10-23-70); there is no validator for certificates outside TLS. CSR signature
+verification, subject DN and SAN parsing are in
+[parser.rs](../../crates/ostrich-x509/src/parser.rs).
 
 **TLS peer certificate validation (mTLS listeners and rustls clients):**
 
-- Uses rustls-webpki **0.103.16** (via rustls 0.23.46), not the `ostrich-x509` validator above
+- Uses rustls-webpki **0.103.16** (via rustls 0.23.46)
 - RUSTSEC-2026-0382 fixed (verification could accept distrusted intermediates)
 - TLS peer path validation additionally rejects certificates whose SPKI is on webpki's built-in distrust list (emSign G3; `CertDistrusted`), independent of configured trust anchors
 - 🔴 No CRL/OCSP revocation checking on this path (pre-existing gap; RFC 5280 §6.3 not applied to TLS peers). Applies to the REST mTLS listeners and, since 2026-10-25, the CA gRPC listener (POAM-2026-10-23-27)
@@ -1520,16 +1477,16 @@ called. TLS peers are validated by rustls-webpki, described at the end of this s
 **Implementation:**
 
 - [crates/ostrich-common/src/auth/mtls.rs](../../crates/ostrich-common/src/auth/mtls.rs) - mTLS Certificate Authentication Provider
-- [crates/ostrich-common/src/auth/mtls.rs:39-104](../../crates/ostrich-common/src/auth/mtls.rs#L39-L104) - `MtlsCertAuthProvider` implementation
-- [crates/ostrich-x509/src/validation/](../../crates/ostrich-x509/src/validation/) - RFC 5280 path validation (FIA_X509_EXT.1)
+- [crates/ostrich-common/src/tls.rs](../../crates/ostrich-common/src/tls.rs) - chain validation by rustls (FIA_X509_EXT.1)
 
 **Evidence:**
 
-- ✅ `MtlsCertAuthProvider` implements `AuthProvider` trait for certificate-based authentication
-- ✅ X.509v3 certificate validation using FIA_X509_EXT.1 compliant path validator
+- ✅ `CertificateAuthProvider` implements `AuthProvider` trait for certificate-based authentication
+- ✅ X.509v3 certificate validation by rustls-webpki during the TLS handshake
 - ✅ Certificate chain validation to configured trust anchors
 - ✅ Subject DN extraction and user identity mapping
-- ✅ Integration with certificate revocation checking (OCSP/CRL)
+- 🟡 Revocation: checked for EST device certificates in the database, not for other client certificates (POAM-2026-10-23-27)
+- 🔴 EST: a missing EKU extension and key usage are not checked (POAM-2026-10-23-71), nor is the expiry of operator certificates after the TLS handshake (POAM-2026-10-23-72)
 - ✅ Failed authentication attempt tracking (FIA_AFL.1 integration)
 - ✅ Session creation for authenticated certificate users
 - ✅ Support for client certificate authentication in REST APIs
@@ -1537,8 +1494,8 @@ called. TLS peers are validated by rustls-webpki, described at the end of this s
 **Certificate Validation Steps:**
 
 1. Extract client certificate from TLS connection (certificate chain)
-2. Validate certificate chain using RFC 5280 §6.1 path validation
-3. Check certificate is not revoked (OCSP/CRL)
+2. Validate certificate chain (done by rustls-webpki in the handshake)
+3. For EST device certificates, check the database for revocation and expiry
 4. Extract Subject DN from validated certificate
 5. Map Subject DN to user identity and roles
 6. Create authenticated session with user context
@@ -2571,6 +2528,7 @@ ingress with ssl-passthrough) — `Dockerfile`, `deploy/helm/ostrich-pki/`.
 | 3.18 | 2026-12-27 | OstrichPKI Team | ACME issuance is not repeated (branch `claude/acme-issue-no-retry`, uncommitted, based on `main` @ c70d401). FDP_CER_EXT.1: POAM-65 gap replaced by its residual (closed pending merge); requested validity Implemented → Tested ([PR #250](https://github.com/192d-Wing/OstrichPKI/pull/250), merge commit c70d401; [run 52168636125](https://github.com/192d-Wing/OstrichPKI/actions/runs/52168636125)). FAU_GEN.1: `ca_request_id`. Line references corrected. No overall SFR status or percentage changed |
 | 3.19 | 2026-12-27 | OstrichPKI Team | Interrupted ACME orders: FDP_CER_EXT.1 gap for POAM-2026-10-23-68 replaced by its residual (closed pending merge); FAU_GEN.1: the new `finalize_order` Failure. Statements for PR #248 and PR #251 updated after their merges. No SFR status or percentage changed. Branch `claude/acme-stuck-orders`, uncommitted, based on `main` @ 7085863 |
 | 3.20 | 2026-12-27 | OstrichPKI Team | FIA_X509_EXT.1 corrected from Implemented to Partial (POAM-2026-10-23-70). `parse_crl` stub removed (POAM-2026-10-23-64, closed pending merge; branch `claude/x509-parse-crl`, uncommitted, based on `main` @ 6a58e1b) |
+| 3.21 | 2026-12-27 | OstrichPKI Team | FIA_X509_EXT.1: the unused path validator is removed (POAM-2026-10-23-70, closed pending merge; branch `claude/x509-remove-path-validator`, uncommitted, based on `main` @ dc1e568); status stays Partial. FIA_X509_EXT.2 and FIA_UAU.1: revocation claims corrected, POAM-2026-10-23-71 and -72 added |
 
 ---
 

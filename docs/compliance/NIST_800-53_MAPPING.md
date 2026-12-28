@@ -2782,7 +2782,6 @@ Line numbers were removed on 2026-10-23 because the PKCS#11 fix moved them. Loca
 - [crates/ostrich-x509/src/profile.rs](../../crates/ostrich-x509/src/profile.rs) - Certificate profiles
 - [crates/ostrich-x509/src/builder/certificate.rs:488-759](../../crates/ostrich-x509/src/builder/certificate.rs#L488-L759) - X.509 extension building
 - [crates/ostrich-x509/src/builder/crl.rs:392-451](../../crates/ostrich-x509/src/builder/crl.rs#L392-L451) - CRL extension building
-- [crates/ostrich-x509/src/validation/](../../crates/ostrich-x509/src/validation/) - **Path validation (Phase 15)**
 - [crates/ostrich-ca/src/issuance.rs](../../crates/ostrich-ca/src/issuance.rs) - Certificate issuance
 - [crates/ostrich-acme/src/rest.rs:1763](../../crates/ostrich-acme/src/rest.rs#L1763) - ACME order finalization issues certificates via CA gRPC (`AcmeCaClient`); fails closed (SI-17) when CA integration is not configured
 - **ACME end-to-end (Phase 16, verified live)**: full RFC 8555 flow -
@@ -2818,18 +2817,8 @@ Line numbers were removed on 2026-10-23 because the PKCS#11 fix moved them. Loca
   - **CRL Number** (§5.2.3, critical): Monotonic CRL versioning
   - **Authority Key Identifier** (§5.2.1): Links CRL to CA
   - **Revocation Reason** (§5.3.1, per-entry): All 11 reason codes with proper ASN.1 ENUMERATED encoding
-- 🟡 **RFC 5280 §6 Path Validation (Phase 15)**. Corrected 2026-12-27: signatures, name
-  constraints, policies and revocation are not checked; no service uses it (POAM-2026-10-23-70):
-  - **Certificate chain building** to trust anchor
-  - **Signature verification** framework
-  - **Validity period** checking
-  - **Basic constraints** enforcement (CA flag, path length)
-  - **Key usage** validation for CA certificates
-  - **Name constraints** processing framework
-  - **Certificate policy** framework (simplified any-policy mode)
-  - **Revocation checking** framework (OCSP/CRL integration points)
-  - **CSR signature verification** (proof-of-possession)
-  - **80 unit tests** covering all validation steps
+- 🟡 **RFC 5280 §6 path validation**: by rustls-webpki during TLS handshakes, without revocation
+  (POAM-2026-10-23-27). The unused `ostrich-x509` validator was removed (POAM-2026-10-23-70)
 - ✅ Multiple profile types (Root CA, Intermediate CA, TLS Server, TLS Client, Code Signing, OCSP Signing)
 - ✅ Profile validation ensures CA certs have keyCertSign usage
 - ✅ All extensions properly marked as critical/non-critical per RFC 5280
@@ -2922,8 +2911,9 @@ Line numbers were removed on 2026-10-23 because the PKCS#11 fix moved them. Loca
   leaf can outlive its issuer (POAM-2026-10-23-66)
 - EST: the validity requested by an enrollment label is recorded but not applied
   (POAM-2026-10-23-67)
-- The `ostrich-x509` path validator does not check signatures or revocation; no
-  service uses it (POAM-2026-10-23-70)
+- EST does not check client certificates for key usage or a missing EKU extension
+  (POAM-2026-10-23-71), or operator certificates for expiry after the handshake
+  (POAM-2026-10-23-72)
 
 **Remediation:** Document CP/CPS for production deployment (Phase 16)
 
@@ -3312,7 +3302,6 @@ The dependency gate ([run 52050163519](https://github.com/192d-Wing/OstrichPKI/a
 - [crates/ostrich-x509/src/parser.rs:11-91](../../crates/ostrich-x509/src/parser.rs#L11-L91) - **CSR SAN extraction**
 - [crates/ostrich-x509/src/parser.rs:93-174](../../crates/ostrich-x509/src/parser.rs#L93-L174) - **DN parsing**
 - [crates/ostrich-x509/src/parser.rs:326-355](../../crates/ostrich-x509/src/parser.rs#L326-L355) - **CSR signature verification (centralized)**
-- [crates/ostrich-x509/src/validation/](../../crates/ostrich-x509/src/validation/) - **Path validation (Phase 15)**
 - [crates/ostrich-acme/src/ca_integration.rs:256](../../crates/ostrich-acme/src/ca_integration.rs#L256) - ACME DN validation
 - [crates/ostrich-est/src/ca_integration.rs:302](../../crates/ostrich-est/src/ca_integration.rs#L302) - EST DN validation
 
@@ -3356,18 +3345,11 @@ The dependency gate ([run 52050163519](https://github.com/192d-Wing/OstrichPKI/a
 - ✅ **CSR signature verification** (RFC 2986 §4.2, FCO_NRO_EXT.2)
   - Centralized implementation in ostrich-x509/src/parser.rs:326-355
   - Verifies proof-of-possession before certificate issuance
-  - Supports RSA (PKCS#1, PSS), ECDSA (P-256, P-384, P-521), EdDSA (Ed25519). For id-RSASSA-PSS the parser does not read RSASSA-PSS-params and assumes SHA-256 (`parser.rs`, `path_validator.rs`; PQC-002, POAM-2026-10-23-20)
+  - Supports RSA (PKCS#1, PSS), ECDSA (P-256, P-384, P-521), EdDSA (Ed25519). For id-RSASSA-PSS the parser does not read RSASSA-PSS-params and assumes SHA-256 (`parser.rs`; PQC-002, POAM-2026-10-23-20)
   - Used by ACME (rest.rs:806-814), EST simpleenroll (rest.rs:268-276), EST simplereenroll (rest.rs:360-368)
   - Algorithm OID mapping: parser.rs:422-444
   - Public key import: parser.rs:357-419
   - Integration tested via ACME/EST endpoints
-- ✅ **RFC 5280 §6 Path Validation** (Phase 15)
-  - Certificate chain building to trust anchor
-  - Signature verification framework
-  - Validity period checking
-  - Basic constraints enforcement
-  - Key usage validation
-  - 80 unit tests covering all validation steps
 - ✅ ACME JWS validation implemented (Phase 11)
 - ✅ CA gRPC allowlist and peer-certificate parsing (2026-10-25, branch
   `claude/grpc-mtls`, uncommitted): `ClientSubjectAllowlist::parse` in
@@ -4103,6 +4085,7 @@ forwarded identity so they enforce RBAC as the actual NPE operator.
 | 3.18 | 2026-12-27 | OstrichPKI Team | SI-2 / RA-5: `rsa` 0.10.0, RUSTSEC-2023-0071 exception removed (branch `pr/clever-shirley-b09b88`, uncommitted, based on `main` @ f1e62ad). POAM-2026-10-23-09 closed pending merge. No percentage changed |
 | 3.19 | 2026-12-27 | OstrichPKI Team | Interrupted ACME orders (SC-17, SI-17, AU-3, AU-12; CP-10 note, status unchanged): POAM-2026-10-23-68 closed pending merge, residual recorded. POAM-09, -23 and -65 closed; statements for PR #248, PR #251 and PR #252 updated after their merges. No control status or percentage changed. Branch `claude/acme-stuck-orders`, uncommitted, based on `main` @ 7085863 |
 | 3.20 | 2026-12-27 | OstrichPKI Team | SC-17: `parse_crl` stub removed (POAM-2026-10-23-64, closed pending merge; branch `claude/x509-parse-crl`, uncommitted, based on `main` @ 6a58e1b); path validation corrected to partial (POAM-2026-10-23-70). No percentage changed |
+| 3.21 | 2026-12-27 | OstrichPKI Team | SC-17 / SI-10: the unused, incomplete path validator is removed (POAM-2026-10-23-70, closed pending merge; branch `claude/x509-remove-path-validator`, uncommitted, based on `main` @ dc1e568). POAM-2026-10-23-71 and -72 added. No percentage changed |
 
 ---
 

@@ -125,6 +125,19 @@ Closes POAM-2026-10-23-68.
   called it. To decode a CRL, use `x509_cert::crl::CertificateList`. Closes POAM-2026-10-23-64.
 - **NIST 800-53**: SI-10, SC-17. **NIAP PP-CA**: FIA_X509_EXT.1. **RFC 5280** §5
 
+#### Certificate checks that did nothing are removed
+
+Nothing that OstrichPKI services do changes. TLS certificates are still verified by rustls.
+Closes POAM-2026-10-23-70.
+
+- **ostrich-x509, breaking for users of the crate.** The `validation` module is gone. Its
+  `PathValidator` reported certificates as valid without verifying signatures, and its
+  `RevocationChecker` always answered `Good`. No OstrichPKI service used them.
+- **ostrich-common, breaking for users of the crate.** `CertificateAuthConfig` loses
+  `check_revocation`, `require_client_auth_eku` and `require_digital_signature`. They defaulted to
+  `true`, but nothing read them. The checks EST is missing are tracked as POAM-2026-10-23-71.
+- **NIST 800-53**: SC-17, SI-10, IA-5(2). **NIAP PP-CA**: FIA_X509_EXT.1. **RFC 5280** §6
+
 #### Session timeouts are checked at startup
 
 ##### ostrich-web-ui, ostrich-npe-portal

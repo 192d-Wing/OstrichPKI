@@ -489,13 +489,13 @@ The following SFRs are implemented by OstrichPKI:
 
 | SFR ID | Name | Implementation Status |
 |--------|------|----------------------|
-| FIA_X509_EXT.1 | X.509 Certificate Validation | Implemented |
+| FIA_X509_EXT.1 | X.509 Certificate Validation | Partial (no revocation, POAM-2026-10-23-27) |
 | FIA_UAU.2 | User Authentication Before Any Action | Implemented |
 | FIA_AFL.1 | Authentication Failure Handling | Implemented |
 
 **Implementation Evidence:**
 
-- Certificate validation: [crates/ostrich-x509/src/validation.rs](crates/ostrich-x509/src/validation.rs)
+- Certificate validation: rustls, configured in [crates/ostrich-common/src/tls.rs](crates/ostrich-common/src/tls.rs)
 - mTLS authentication: [crates/ostrich-common/src/tls.rs](crates/ostrich-common/src/tls.rs)
 
 #### 6.1.5 Security Management (FMT)
