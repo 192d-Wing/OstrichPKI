@@ -474,7 +474,7 @@ status change.
 
 ### FIA_X509_EXT.1 - X.509 Certificate Validation
 
-**Status:** ✅ Implemented
+**Status:** 🟡 Partial (corrected 2026-12-27, POAM-2026-10-23-70)
 
 **Requirement:** The TSF shall validate X.509 certificates per RFC 5280 Section 6.
 
@@ -489,20 +489,17 @@ status change.
 
 1. ✅ Initialize validation state
 2. ✅ Process each certificate in path
-3. ✅ Verify signature
+3. 🔴 Verify signature (not called)
 4. ✅ Check validity period
 5. ✅ Check name chaining (issuer = subject)
-6. ✅ Check revocation status (CRL/OCSP)
+6. 🔴 Check revocation status (stub)
 7. ✅ Process basic constraints
-8. ✅ Process name constraints
-9. ✅ Process policy constraints
+8. 🔴 Process name constraints (not called)
+9. 🔴 Process policy constraints (not called)
 10. ✅ Return validation result
 
-**Revocation Checking:**
-
-- Primary: OCSP (RFC 6960)
-- Fallback: CRL (RFC 5280 §6.3)
-- Configurable: soft-fail or hard-fail
+**Revocation Checking:** not implemented; `RevocationChecker` is a stub. No service uses this
+module. TLS peers are validated by rustls-webpki, without revocation (POAM-2026-10-23-27).
 
 ---
 
@@ -972,3 +969,4 @@ grep -r "NIAP PP-CA:" crates/ --include="*.rs"
 | 1.6 | 2026-10-26 | OstrichPKI Team | CI evidence gaps (branch `pr/hopeful-sammet-b6708c`, uncommitted, not pushed). FAU_GEN.2 gRPC actor row: DB-backed `ca_grpc_audit_e2e` and its `integration-db.yml` CI path named; NOT RUN. No status change |
 | 1.7 | 2026-10-26 | OstrichPKI Team | First green CI runs on `main` (commit 2eb959a). FAU_GEN.2 gRPC actor row: `ca_grpc_audit_e2e` executed green in `integration-db.yml` run 40376869764 (artifact sha256 recorded); POAM-36 narrowed. No status change |
 | 1.8 | 2026-10-26 | OstrichPKI Team | ACME wildcard identifiers (branch `claude/acme-wildcard-identifiers`, uncommitted). FDP_CER_EXT.1: ACME note updated (wildcard and IP-identifier handling fixed, finalize binding; open items 41, 49 narrowed, 52, 56). No status change. The §10 test summary table is historical and was not updated |
+| 1.9 | 2026-12-27 | OstrichPKI Team | FIA_X509_EXT.1 corrected from Implemented to Partial: the path validator does not check signatures, constraints, policies or revocation (POAM-2026-10-23-70) |

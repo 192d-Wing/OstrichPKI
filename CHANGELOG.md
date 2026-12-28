@@ -118,6 +118,13 @@ Closes POAM-2026-10-23-68.
   100 a minute per replica, and each one that becomes `invalid` is audited.
 - **NIST 800-53**: SI-17, CP-10, AU-12. **NIAP PP-CA**: FDP_CER_EXT.1, FAU_GEN.1. **RFC 8555** §7.1.6
 
+#### ostrich-x509: the stub CRL parser is removed
+
+- **Breaking for users of the crate.** `parse_crl`, `ParsedCrl` and `RevokedCertificate` are gone.
+  `parse_crl` accepted any input and reported a current CRL with nothing revoked. No OstrichPKI code
+  called it. To decode a CRL, use `x509_cert::crl::CertificateList`. Closes POAM-2026-10-23-64.
+- **NIST 800-53**: SI-10, SC-17. **NIAP PP-CA**: FIA_X509_EXT.1. **RFC 5280** §5
+
 #### Session timeouts are checked at startup
 
 ##### ostrich-web-ui, ostrich-npe-portal

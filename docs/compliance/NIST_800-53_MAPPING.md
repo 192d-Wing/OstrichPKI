@@ -2818,7 +2818,8 @@ Line numbers were removed on 2026-10-23 because the PKCS#11 fix moved them. Loca
   - **CRL Number** (§5.2.3, critical): Monotonic CRL versioning
   - **Authority Key Identifier** (§5.2.1): Links CRL to CA
   - **Revocation Reason** (§5.3.1, per-entry): All 11 reason codes with proper ASN.1 ENUMERATED encoding
-- ✅ **RFC 5280 §6 Path Validation (Phase 15)**:
+- 🟡 **RFC 5280 §6 Path Validation (Phase 15)**. Corrected 2026-12-27: signatures, name
+  constraints, policies and revocation are not checked; no service uses it (POAM-2026-10-23-70):
   - **Certificate chain building** to trust anchor
   - **Signature verification** framework
   - **Validity period** checking
@@ -2875,7 +2876,7 @@ Line numbers were removed on 2026-10-23 because the PKCS#11 fix moved them. Loca
   (`with_connect_retry`, [grpc_client.rs](../../crates/ostrich-common/src/grpc_client.rs)).
   Evidence and its limits: [TEST_EVIDENCE.md §2.22](TEST_EVIDENCE.md#222-test-run-2026-12-27-acme-issuance-is-not-repeated-poam-65)
 - 🟡 **Interrupted ACME orders are closed (2026-12-27, branch `claude/acme-stuck-orders`, uncommitted, based on `main` @ 7085863;
-  closes POAM-2026-10-23-68 pending merge; also SI-17).** An order `processing` for
+  closes POAM-2026-10-23-68; PR #254; also SI-17).** An order `processing` for
   more than 10 minutes becomes `invalid` and is audited with the certificates the CA
   issued for it (`recover_interrupted_orders`, [rest.rs](../../crates/ostrich-acme/src/rest.rs)).
   A CA answer after that does not reopen it (`complete_order`). Evidence and its
@@ -2916,13 +2917,13 @@ Line numbers were removed on 2026-10-23 because the PKCS#11 fix moved them. Loca
   closed 2026-12-27). The CA does not refuse a repeated `request_id`
 - Certificates the CA issued for an interrupted ACME order are named in the audit
   record but not revoked automatically; one the CA stores after the order was closed
-  is not named (residual of POAM-2026-10-23-68, closed pending merge)
+  is not named (residual of POAM-2026-10-23-68, closed 2026-12-27)
 - Leaf validity is not compared with the CA certificate's own notAfter, so a
   leaf can outlive its issuer (POAM-2026-10-23-66)
 - EST: the validity requested by an enrollment label is recorded but not applied
   (POAM-2026-10-23-67)
-- The public `parse_crl` in `ostrich-x509` is a stub that reports any input as
-  a current, empty CRL; it has no callers (POAM-2026-10-23-64)
+- The `ostrich-x509` path validator does not check signatures or revocation; no
+  service uses it (POAM-2026-10-23-70)
 
 **Remediation:** Document CP/CPS for production deployment (Phase 16)
 
@@ -4101,6 +4102,7 @@ forwarded identity so they enforce RBAC as the actual NPE operator.
 | 3.17 | 2026-12-27 | OstrichPKI Team | ACME issuance is not repeated (branch `claude/acme-issue-no-retry`, uncommitted, based on `main` @ c70d401). SC-17 / SI-17: a certificate request is sent again only if no connection could be made; POAM-65 gap replaced by its residual (closed pending merge). AU-3: `ca_request_id`. POAM-62 statements updated after the merge ([PR #250](https://github.com/192d-Wing/OstrichPKI/pull/250), merge commit c70d401; live tests green in [run 52168636125](https://github.com/192d-Wing/OstrichPKI/actions/runs/52168636125)). Line references corrected. No control status or percentage changed |
 | 3.18 | 2026-12-27 | OstrichPKI Team | SI-2 / RA-5: `rsa` 0.10.0, RUSTSEC-2023-0071 exception removed (branch `pr/clever-shirley-b09b88`, uncommitted, based on `main` @ f1e62ad). POAM-2026-10-23-09 closed pending merge. No percentage changed |
 | 3.19 | 2026-12-27 | OstrichPKI Team | Interrupted ACME orders (SC-17, SI-17, AU-3, AU-12; CP-10 note, status unchanged): POAM-2026-10-23-68 closed pending merge, residual recorded. POAM-09, -23 and -65 closed; statements for PR #248, PR #251 and PR #252 updated after their merges. No control status or percentage changed. Branch `claude/acme-stuck-orders`, uncommitted, based on `main` @ 7085863 |
+| 3.20 | 2026-12-27 | OstrichPKI Team | SC-17: `parse_crl` stub removed (POAM-2026-10-23-64, closed pending merge; branch `claude/x509-parse-crl`, uncommitted, based on `main` @ 6a58e1b); path validation corrected to partial (POAM-2026-10-23-70). No percentage changed |
 
 ---
 
