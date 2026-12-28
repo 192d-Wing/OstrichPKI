@@ -186,13 +186,3 @@ fn parsed_certificate_dates() {
         assert_eq!(parsed.not_after.to_rfc3339(), not_after);
     }
 }
-
-#[test]
-fn trust_anchor_json() {
-    let mut anchor = crate::validation::TrustAnchor::new("CN=root".to_string(), vec![1], None);
-    anchor.created_at = "2026-12-27T01:02:03.120Z".parse().unwrap();
-    assert_eq!(
-        serde_json::to_value(&anchor).unwrap()["created_at"],
-        "2026-12-27T01:02:03.120Z"
-    );
-}

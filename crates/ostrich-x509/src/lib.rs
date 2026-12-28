@@ -28,7 +28,6 @@ pub mod pkcs7;
 pub mod profile;
 pub mod secure_defaults;
 pub mod signing;
-pub mod validation;
 pub mod validity;
 
 pub use builder::{CertificateBuilder, CrlBuilder};

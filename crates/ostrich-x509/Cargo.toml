@@ -37,7 +37,6 @@ async-trait = { workspace = true }
 
 # Serialization
 serde = { workspace = true }
-uuid = { workspace = true }
 
 # Utilities
 thiserror = { workspace = true }
@@ -51,5 +50,4 @@ tracing = { workspace = true }
 tokio-test = { workspace = true }
 tokio = { workspace = true }
 hex = { workspace = true }
-serde_json = { workspace = true }
 base64 = { workspace = true }

@@ -482,24 +482,10 @@ status change.
 
 | Element | Implementation | Evidence |
 |---------|---------------|----------|
-| FIA_X509_EXT.1.1 | Path validation algorithm | [crates/ostrich-x509/src/validation.rs](../../crates/ostrich-x509/src/validation.rs) |
-| FIA_X509_EXT.1.2 | Extension validation | Extension processing per RFC 5280 |
+| FIA_X509_EXT.1.1 | rustls-webpki, during TLS handshakes; no revocation (POAM-2026-10-23-27) | [crates/ostrich-common/src/tls.rs](../../crates/ostrich-common/src/tls.rs) |
+| FIA_X509_EXT.1.2 | CA flag and path length checked by rustls-webpki | Same |
 
-**Path Validation Steps (RFC 5280 §6.1):**
-
-1. ✅ Initialize validation state
-2. ✅ Process each certificate in path
-3. 🔴 Verify signature (not called)
-4. ✅ Check validity period
-5. ✅ Check name chaining (issuer = subject)
-6. 🔴 Check revocation status (stub)
-7. ✅ Process basic constraints
-8. 🔴 Process name constraints (not called)
-9. 🔴 Process policy constraints (not called)
-10. ✅ Return validation result
-
-**Revocation Checking:** not implemented; `RevocationChecker` is a stub. No service uses this
-module. TLS peers are validated by rustls-webpki, without revocation (POAM-2026-10-23-27).
+The `ostrich-x509` path validator, which no service used, was removed (POAM-2026-10-23-70).
 
 ---
 
@@ -970,3 +956,4 @@ grep -r "NIAP PP-CA:" crates/ --include="*.rs"
 | 1.7 | 2026-10-26 | OstrichPKI Team | First green CI runs on `main` (commit 2eb959a). FAU_GEN.2 gRPC actor row: `ca_grpc_audit_e2e` executed green in `integration-db.yml` run 40376869764 (artifact sha256 recorded); POAM-36 narrowed. No status change |
 | 1.8 | 2026-10-26 | OstrichPKI Team | ACME wildcard identifiers (branch `claude/acme-wildcard-identifiers`, uncommitted). FDP_CER_EXT.1: ACME note updated (wildcard and IP-identifier handling fixed, finalize binding; open items 41, 49 narrowed, 52, 56). No status change. The §10 test summary table is historical and was not updated |
 | 1.9 | 2026-12-27 | OstrichPKI Team | FIA_X509_EXT.1 corrected from Implemented to Partial: the path validator does not check signatures, constraints, policies or revocation (POAM-2026-10-23-70) |
+| 1.10 | 2026-12-27 | OstrichPKI Team | FIA_X509_EXT.1: evidence now points to TLS validation; the unused path validator is removed (POAM-2026-10-23-70) |
