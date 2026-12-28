@@ -223,10 +223,8 @@ This document tracks OstrichPKI's compliance with core PKI and protocol RFCs as 
 
 **CRL parsing:**
 
-- 🔴 Not implemented. The public `parse_crl` in
-  [parser.rs](../../crates/ostrich-x509/src/parser.rs) is a stub that returns a
-  current, empty CRL for any non-empty input. It has no callers
-  (POAM-2026-10-23-64)
+- 🔴 Not implemented; no code reads CRLs. The stub `parse_crl`, which reported any
+  input as a current, empty CRL, was removed (POAM-2026-10-23-64)
 
 **ASN.1 DER Encoding:**
 
@@ -301,7 +299,8 @@ extension (uncommon) remains.
 
 ✅ **§6.1.2 - Initialization**: ValidationState with working issuer name, public key, path length
 
-✅ **§6.1.3 - Basic Certificate Processing**:
+🟡 **§6.1.3 - Basic Certificate Processing**. Corrected 2026-12-27: (a), (c), (e) and (f)
+are not performed, and no service uses this validator (POAM-2026-10-23-70):
 - (a) Signature verification (crypto provider integration ready)
 - (b) Validity period checking
 - (c) Revocation checking (OCSP/CRL framework)
@@ -894,7 +893,7 @@ list previously numbered accounts as §7.1.1 through challenges as §7.1.4).
   own task (`issue_for_order`), so a client that disconnects does not interrupt
   it (no test). The certificate and `valid` are stored in one `UPDATE`
   (`complete_order`), so an `invalid` order carries no certificate.
-  **Fixed 2026-12-27 (pending merge; POAM-2026-10-23-68):** an order whose issuance
+  **Fixed 2026-12-27 (PR #254; POAM-2026-10-23-68):** an order whose issuance
   was interrupted, for example by a server stop, moves from `processing` to
   `invalid` after 10 minutes, or to `valid` if its certificate was already stored
   (0.17.0 and earlier). Evidence and its limits: [TEST_EVIDENCE.md §2.24](TEST_EVIDENCE.md#224-test-run-2026-12-27-interrupted-acme-orders-are-closed-poam-68)
@@ -1094,7 +1093,7 @@ of identifiers authorized in the order.
 - ✅ §7.1.6 - Order status: pending → ready → processing → valid, or → invalid
   when issuance fails (2026-12-27, PR #250). Open: expired orders keep
   their status (RFC-006). An order interrupted by a server stop becomes `invalid`
-  (POAM-2026-10-23-68, closed pending merge)
+  (POAM-2026-10-23-68, closed by PR #254)
 - ✅ §7.4.1 - newOrder endpoint
 - ✅ §7.4.2 - Authorization resource created
 - ✅ §7.4 - Finalization performs real certificate issuance via CA gRPC service
@@ -2221,6 +2220,7 @@ consumed by the TAMP messages above.
 | 2.14 | 2026-12-27 | OstrichPKI Team | RFC 8555 §7.4: a certificate request is not repeated once sent (POAM-2026-10-23-65, closed pending merge; branch `claude/acme-issue-no-retry`, uncommitted, based on `main` @ c70d401). Requested-validity statements updated after the merge ([PR #250](https://github.com/192d-Wing/OstrichPKI/pull/250), merge commit c70d401; [run 52168636125](https://github.com/192d-Wing/OstrichPKI/actions/runs/52168636125)). Still "Implemented", not Compliant (RFC-006, POAM-2026-10-23-68). Line references corrected. No percentage changed |
 | 2.15 | 2026-12-27 | OstrichPKI Team | RFC 8555 §6.2: RSA account-key encoding and RS256 test evidence (branch `pr/clever-shirley-b09b88`, uncommitted, based on `main` @ f1e62ad). No status changed |
 | 2.16 | 2026-12-27 | OstrichPKI Team | RFC 8555 §7.1.6 and §7.4: an order interrupted by a server stop no longer stays `processing` (POAM-2026-10-23-68, closed pending merge). POAM-65 statement updated after PR #251. No status changed. Branch `claude/acme-stuck-orders`, uncommitted, based on `main` @ 7085863 |
+| 2.17 | 2026-12-27 | OstrichPKI Team | §5: `parse_crl` stub removed (POAM-2026-10-23-64, closed pending merge; branch `claude/x509-parse-crl`, uncommitted, based on `main` @ 6a58e1b). §6.1.3 corrected to partial: signatures, revocation, name constraints and policies are not checked (POAM-2026-10-23-70) |
 
 ---
 

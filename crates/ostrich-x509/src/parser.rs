@@ -1173,26 +1173,6 @@ fn map_signature_algorithm_oid(oid: &str) -> Result<Algorithm> {
     }
 }
 
-/// Parse a DER-encoded CRL
-///
-/// RFC 5280 §5 - CRL format
-// POAM: POAM-2026-10-23-64 - stub: returns a current, empty CRL for any non-empty
-// input. Do not call it until it parses (RFC 5280 §5).
-pub fn parse_crl(der: &[u8]) -> Result<ParsedCrl> {
-    if der.is_empty() {
-        return Err(Error::Parse("Empty CRL data".to_string()));
-    }
-
-    Ok(ParsedCrl {
-        issuer_dn: String::new(),
-        this_update: UtcDateTime::now(),
-        next_update: UtcDateTime::now(),
-        revoked_certificates: Vec::new(),
-        signature: Vec::new(),
-        der_encoded: der.to_vec(),
-    })
-}
-
 /// Parsed X.509 certificate
 #[derive(Debug, Clone)]
 pub struct ParsedCertificate {
@@ -1248,34 +1228,6 @@ pub struct ParsedCsr {
     pub signature: Vec<u8>,
     /// Original DER encoding
     pub der_encoded: Vec<u8>,
-}
-
-/// Parsed Certificate Revocation List
-#[derive(Debug, Clone)]
-pub struct ParsedCrl {
-    /// Issuer distinguished name
-    pub issuer_dn: String,
-    /// This update time
-    pub this_update: UtcDateTime,
-    /// Next update time
-    pub next_update: UtcDateTime,
-    /// Revoked certificates
-    pub revoked_certificates: Vec<RevokedCertificate>,
-    /// Signature
-    pub signature: Vec<u8>,
-    /// Original DER encoding
-    pub der_encoded: Vec<u8>,
-}
-
-/// Revoked certificate entry in CRL
-#[derive(Debug, Clone)]
-pub struct RevokedCertificate {
-    /// Serial number of revoked certificate
-    pub serial_number: Vec<u8>,
-    /// Revocation time
-    pub revocation_time: UtcDateTime,
-    /// Revocation reason (optional)
-    pub reason: Option<RevocationReason>,
 }
 
 /// Revocation reason codes

@@ -822,7 +822,7 @@ pub struct TlsConfig {
   certificate
 - 🟡 An order interrupted by a stop of acme-server is closed and audited, and the
   record names the certificates the CA issued for it (FDP_CER_EXT.2;
-  POAM-2026-10-23-68, closed pending merge; Implemented, not Tested in CI:
+  POAM-2026-10-23-68, closed by PR #254; live test green in CI:
   [TEST_EVIDENCE.md §2.24](TEST_EVIDENCE.md#224-test-run-2026-12-27-interrupted-acme-orders-are-closed-poam-68)).
   Residual: the operator must revoke them; a certificate the CA stores after the
   order was closed is not named
@@ -1441,7 +1441,12 @@ Router::new()
 
 ### FIA_X509_EXT.1 - X.509 Certificate Validation
 
-**Status:** 🟢 **Implemented**
+**Status:** 🟡 **Partial** (corrected 2026-12-27; previously "Implemented")
+
+**Correction 2026-12-27 (POAM-2026-10-23-70):** the `ostrich-x509` path validator does not verify
+signatures, name constraints, policies or revocation: those calls are commented out or stubs. No
+service uses it. Where the lists below call them implemented or a "framework", the code is not
+called. TLS peers are validated by rustls-webpki, described at the end of this section.
 
 **Requirement:** The TSF shall validate certificates in accordance with RFC 5280 path validation algorithm.
 
@@ -2565,6 +2570,7 @@ ingress with ssl-passthrough) — `Dockerfile`, `deploy/helm/ostrich-pki/`.
 | 3.17 | 2026-12-27 | OstrichPKI Team | ACME requested validity (branch `claude/acme-requested-validity`, uncommitted, based on `main` @ 7dc9f8c; run record `target/agent-workflow/20261227-poam-62/`). FDP_CER_EXT.1: requested dates issued exactly or refused within the profile (Implemented, not Tested); POAM-62 gap removed, pre-existing gaps POAM-65 to -68 added. FAU_GEN.1: requested validity, refusal reason and withheld certificate id audited, with gaps (POAM-69). Moved line references corrected. No SFR status or percentage changed |
 | 3.18 | 2026-12-27 | OstrichPKI Team | ACME issuance is not repeated (branch `claude/acme-issue-no-retry`, uncommitted, based on `main` @ c70d401). FDP_CER_EXT.1: POAM-65 gap replaced by its residual (closed pending merge); requested validity Implemented → Tested ([PR #250](https://github.com/192d-Wing/OstrichPKI/pull/250), merge commit c70d401; [run 52168636125](https://github.com/192d-Wing/OstrichPKI/actions/runs/52168636125)). FAU_GEN.1: `ca_request_id`. Line references corrected. No overall SFR status or percentage changed |
 | 3.19 | 2026-12-27 | OstrichPKI Team | Interrupted ACME orders: FDP_CER_EXT.1 gap for POAM-2026-10-23-68 replaced by its residual (closed pending merge); FAU_GEN.1: the new `finalize_order` Failure. Statements for PR #248 and PR #251 updated after their merges. No SFR status or percentage changed. Branch `claude/acme-stuck-orders`, uncommitted, based on `main` @ 7085863 |
+| 3.20 | 2026-12-27 | OstrichPKI Team | FIA_X509_EXT.1 corrected from Implemented to Partial (POAM-2026-10-23-70). `parse_crl` stub removed (POAM-2026-10-23-64, closed pending merge; branch `claude/x509-parse-crl`, uncommitted, based on `main` @ 6a58e1b) |
 
 ---
 

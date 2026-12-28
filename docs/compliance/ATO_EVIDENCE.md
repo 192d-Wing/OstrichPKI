@@ -1121,7 +1121,7 @@ Limits of this evidence:
   Not run: a live NATS server, a real rolling upgrade
 - Pre-existing findings recorded, not fixed: POAM-2026-10-23-62 (ACME order
   validity; fixed later the same day, see the next result), -63 (NATS credentials without required TLS), -64 (`parse_crl`
-  stub). POAM-2026-10-23-23 closed 2026-12-27
+  stub; removed later the same day). POAM-2026-10-23-23 closed 2026-12-27
 - Before an upgrade, operators check for dates past year 9999 and for session
   timeouts out of range: [ADMIN_GUIDE.md §3.8](ADMIN_GUIDE.md#38-upgrade-checks-date-range-and-session-timeouts)
 - Test detail and counts: [TEST_EVIDENCE.md §2.20](TEST_EVIDENCE.md#220-test-run-2026-12-27-advisory-remediation-and-chrono-to-jiff-migration)
